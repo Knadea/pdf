@@ -1,0 +1,49 @@
+# A nyilvános, legújabb kiadás próbája Apple-processzoros Macen. Külön fut a Telepítőktől, mert ezekre a gépekre
+# gyakran nincs szabad kapacitás, és a GitHub ilyenkor 15 perc után törli a feladatot: ez nem a program hibája.
+# Három óránként újrapróbálja, amíg az adott verzió egyszer végig nem ment.
+name: Kiegészítő próba Apple-processzoron
+on:
+  workflow_dispatch:
+  schedule: [{ cron: "17 */3 * * *" }]
+permissions: { contents: read }
+concurrency: { group: apple, cancel-in-progress: false }
+
+jobs:
+  kell-e:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.latest.outputs.tag }}
+      done: ${{ steps.done.outputs.cache-hit }}
+    steps:
+      - id: latest
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: echo "tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" >> "$GITHUB_OUTPUT"
+      - id: done
+        uses: actions/cache/restore@v5
+        with: { path: kiprobalva, key: "apple-${{ steps.latest.outputs.tag }}", lookup-only: true, enableCrossOsArchive: true }
+
+  apple:
+    needs: kell-e
+    if: needs.kell-e.outputs.done != 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env: { TAG: "${{ needs.kell-e.outputs.tag }}" }
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: "${{ needs.kell-e.outputs.tag }}" }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run build # csak a teszt mintafájljainak betűtípusaihoz; a kipróbált program a nyilvános telepítőből jön
+      - run: |
+          curl -fsSL -o app.dmg "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/PDF-Asztal-Mac.dmg"
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" app.dmg
+          cp -R "$RUNNER_TEMP/dmg/PDF Asztal.app" "$RUNNER_TEMP/"
+      - name: A program végigkattintása háromszor, hogy az időzítésen múló hibák is kiderüljenek
+        run: |
+          for i in 1 2 3; do
+            PDF_ASZTAL_EXE="$RUNNER_TEMP/PDF Asztal.app/Contents/MacOS/PDF Asztal" npm run test:app
+          done
+          echo "$TAG" > kiprobalva
+      - uses: actions/cache/save@v5
+        with: { path: kiprobalva, key: "apple-${{ env.TAG }}", enableCrossOsArchive: true }
