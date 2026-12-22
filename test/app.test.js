@@ -570,7 +570,8 @@ test('megtekintő: olvasás, keresés, másolás, nyomtatás, hivatkozás', asyn
 });
 
 test('dupla kattintás és „Megnyitás ezzel”: az üres ablakba, utána új ablakba', async () => {
-  const [one, two] = [await makeBook('Első', 2), await makeBook('Második könyv', 1)];
+  // Szétbontott ékezetekkel, ahogy a Mac adja át a neveket.
+  const [one, two] = [await makeBook('Első'.normalize('NFD'), 2), await makeBook('Második könyv'.normalize('NFD'), 1)];
   const exe = process.env.PDF_ASZTAL_EXE;
   const mac = process.platform === 'darwin';
   const env = { ...process.env, LC_ALL: 'C.UTF-8' };

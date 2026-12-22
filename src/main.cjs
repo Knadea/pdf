@@ -216,7 +216,8 @@ handle('take-files', async ({ win, state }) => {
   return Promise.all(state.files.splice(0).map(async (file) => {
     const bytes = await fs.readFile(file).catch(() => null);
     if (bytes) app.addRecentDocument(file);
-    return { name: path.basename(file), path: file, bytes };
+    // A Mac szétbontott ékezetekkel adja a fájlnevet; a felületen és a mentett fájl nevében egyben kell.
+    return { name: path.basename(file).normalize('NFC'), path: file, bytes };
   }));
 });
 handle('open-more', async ({ win }) => {
