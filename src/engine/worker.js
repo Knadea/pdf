@@ -40,7 +40,7 @@ async function prepare(qpdf, files, pages) {
   return { pages: result, clean: rasters.length > 0 };
 }
 
-async function build({ files, pages, compress, ranges }) {
+async function build({ files, pages, compress, ranges, fonts }) {
   progress('Oldalak összeállítása…', 0);
   const qpdf = await createQpdf(() => local('qpdf.wasm'));
   const loaded = [];
@@ -73,7 +73,7 @@ async function build({ files, pages, compress, ranges }) {
     const numbers = marked.map((i) => i + 1);
     const plain = await withoutTrimBoxes(qpdf.read('/built.pdf'), numbers);
     if (plain) qpdf.write('/built.pdf', plain);
-    overlay(qpdf, await drawMarks(marked.map((i) => prepared.pages[i]), local), numbers);
+    overlay(qpdf, await drawMarks(marked.map((i) => prepared.pages[i]), local, fonts), numbers);
   }
   if (!ranges) return [qpdf.read('/built.pdf')];
   return ranges.map(([from, to], i) => {

@@ -1,7 +1,10 @@
 // Az oldalra tett jelölések közös geometriája (felület és PDF-írás is ezt használja).
 // Minden koordináta pontban értendő, a felhasználói forgatás előtti lapon, a bal felső saroktól lefelé.
-//   text: {x, y, size, color, text, angle, family, bold, italic, underline, replaces?}
-//         replaces: az átírt eredeti sor {x, y, w, h, color, rect, vertical, scan, line?}
+//   text: {x, y, size, color, text, angle, family, bold, italic, underline} – x, y a szövegdoboz sarka
+//   átírt sor: még {replaces, links, runs, images, bars} – itt x, y az első alapvonal kezdőpontja
+//         replaces: az eredeti sor {x, y, w, h, color, rect, vertical, scan, line, text, base, chars, words, patch?, ops?}
+//         links: a szöveg betűi hányadik eredeti betűk (-1: új); runs, images, bars: kész rajz (compose.js)
+//         patch: a betűk helyén a háttér képe; ops: a lap ezen szövegkiírásai maradnak ki a rajzolásból
 //   box: {x, y, w, h, color}   mark: {x, y, w, h}   pen: {points: [[x, y]…], color, width}
 import { LINE, baseline } from './fonts.js';
 
@@ -35,6 +38,27 @@ export const overlaps = (a, b, gap = 0) => (
 const escape = (text) => text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const rect = ({ x, y, w, h }, fill, extra = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" ${extra}/>`;
 
+const placed = (x, y, angle, content) => `<g transform="translate(${x} ${y}) rotate(${-angle})">${content}</g>`;
+const picture = ({ url, x, y, w, h }) => `<image href="${url}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="none"/>`;
+
+/** Az átírt sor kész rajza, minden betű a saját helyén. */
+function rewritten({ x, y, angle, runs, images, bars }) {
+  const texts = runs.filter((run) => !run.hidden).map((run) => {
+    const { face, font, size, stretch, skew, stroke, color } = run;
+    const letters = run.draw.map((letter, i) => [letter, run.xs[i] / stretch]).filter(([letter]) => letter.trim());
+    const look = font ? `font-family="${font}"` : `font-family="Lap-${face.family}" font-weight="${face.weight}" ${face.italic ? 'font-style="italic"' : ''}`;
+    return `<text transform="matrix(${stretch} 0 ${-skew} 1 0 ${run.y})" ${look} font-size="${size}" fill="${color}" ${
+      stroke ? `style="stroke:${color};stroke-width:${stroke}"` : ''} x="${letters.map(([, at]) => at).join(' ')}">${escape(letters.map(([letter]) => letter).join(''))}</text>`;
+  });
+  return placed(x, y, angle, `<g class="letters">${images.map(picture).join('')}${texts.join('')}${bars.map((bar) => rect(bar, bar.color)).join('')}</g>`);
+}
+
+/** Az eredeti sor eltüntetése: a háttér képével, vagy ha a lap már nélküle van kirajzolva, sehogy. */
+function hiding(cover) {
+  if (cover.patch) return placed(cover.patch.x, cover.patch.y, cover.patch.angle, picture({ ...cover.patch, x: 0, y: 0 }));
+  return cover.ops ? '' : rect(cover, cover.color);
+}
+
 function shape(mark) {
   const { x, y, color } = mark;
   if (mark.type === 'box') return rect(mark, color);
@@ -42,6 +66,7 @@ function shape(mark) {
   if (mark.type === 'pen') {
     return `<polyline points="${mark.points.join(' ')}" fill="none" stroke="${color}" stroke-width="${mark.width}" stroke-linecap="round" stroke-linejoin="round"/>`;
   }
+  if (mark.runs) return rewritten(mark);
   const lines = mark.text.split('\n').map((line, i) => (
     `<text xml:space="preserve" x="0" y="${mark.size * (baseline(mark.family) + i * LINE)}">${escape(line)}</text>`)).join('');
   return `<g class="letters" transform="translate(${x} ${y}) rotate(${-mark.angle})" font-family="Lap-${mark.family}" font-size="${mark.size}" ${
@@ -50,13 +75,15 @@ function shape(mark) {
 
 /** A kitakarás mindig alul van: rá lehet írni, és a mentett fájlban is így lesz. */
 export const layered = (marks) => [...marks].sort((a, b) => (b.type === 'box') - (a.type === 'box'));
-/** Az átírt sorok helye, amit a háttér színével kell befedni. */
+/** Az átírt eredeti sorok. */
 export const covers = (marks) => marks.flatMap((mark) => (mark.replaces ? [mark.replaces] : []));
+/** A lap mely szövegkiírásai nem kellenek, mert át vannak írva. */
+export const skipped = (marks) => covers(marks).flatMap(({ ops }) => ops ?? []).sort((a, b) => a - b);
 
 export function marksToSvg(marks) {
   const [boxes, rest] = [marks.filter((mark) => mark.type === 'box'), marks.filter((mark) => mark.type !== 'box')];
   const draw = (mark) => `<g data-mark="${mark.id}">${shape(mark)}</g>`;
-  return [...boxes.map(draw), ...covers(marks).map((cover) => rect(cover, cover.color)), ...rest.map(draw)].join('');
+  return [...boxes.map(draw), `<g pointer-events="none">${covers(marks).map(hiding).join('')}</g>`, ...rest.map(draw)].join('');
 }
 
 export function moved(mark, dx, dy) {

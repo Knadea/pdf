@@ -1,5 +1,7 @@
 // A felület és a feldolgozó összeállítása a dist/ mappába.
 import { build } from 'esbuild';
+import subsetFont from 'subset-font';
+import { FACES, FAMILIES, UNTOUCHED, faceFile } from './src/fonts.js';
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 
 const modules = 'node_modules';
@@ -25,9 +27,6 @@ const copies = [
   ...['jbig2', 'openjpeg', 'qcms_bg'].map((file) => [`${modules}/pdfjs-dist/wasm/${file}.wasm`, `${ui}/wasm/${file}.wasm`]),
   [`${modules}/tesseract.js/dist/worker.min.js`, `${ui}/ocr/worker.js`],
   [`${modules}/@embedpdf/pdfium/dist/pdfium.wasm`, `${ui}/pdfium.wasm`],
-  ...['Arimo', 'Tinos', 'Carlito', 'Cousine'].flatMap((name) => [
-    ['400Regular', 'Regular'], ['400Regular_Italic', 'RegularItalic'], ['700Bold', 'Bold'], ['700Bold_Italic', 'BoldItalic'],
-  ].map(([from, to]) => [`${modules}/@expo-google-fonts/${name.toLowerCase()}/${from}/${name}_${from}.ttf`, `${ui}/fonts/${name}-${to}.ttf`])),
   ...['', '-simd', '-relaxedsimd'].map((kind) => [
     `${modules}/tesseract.js-core/tesseract-core${kind}-lstm.wasm.js`, `${ui}/ocr/tesseract-core${kind}-lstm.wasm.js`,
   ]),
@@ -36,6 +35,18 @@ const copies = [
   ]),
 ];
 await Promise.all(copies.map(([from, to]) => cp(from, to, { recursive: true })));
+
+// Betűtípusok. Az eredeti fájlok együtt nagyon nagyok, ezért ahol szabad, csak a latin betűk maradnak meg.
+const range = (from, to) => String.fromCodePoint(...Array.from({ length: to - from + 1 }, (_, i) => from + i));
+const LETTERS = `${range(0x20, 0x7e)}${range(0xa0, 0x17f)}ȘșȚțˆ˚˜${range(0x2010, 0x2044)}€™−ﬁﬂ`;
+const NAMES = { 400: '400Regular', 500: '500Medium', 600: '600SemiBold', 700: '700Bold' };
+await mkdir(`${ui}/fonts`);
+for (const face of FACES) {
+  const { file } = FAMILIES[face.family];
+  const kind = `${NAMES[face.weight]}${face.italic ? '_Italic' : ''}`;
+  const bytes = await readFile(`${modules}/@expo-google-fonts/${face.family}/${kind}/${file}_${kind}.ttf`);
+  await writeFile(`${ui}/${faceFile(face)}`, UNTOUCHED.includes(face.family) ? bytes : await subsetFont(bytes, LETTERS, { targetFormat: 'sfnt', noLayoutClosure: true }));
+}
 
 // A felhasznált nyílt forrású összetevők licencei: a repóban, a programban és a telepítő mellett is.
 const text = (file) => readFile(file, 'utf8');
@@ -48,8 +59,8 @@ const packages = await Promise.all(
   }),
 );
 const apache = packages.find(([title]) => title.startsWith('pdfjs-dist'))[1];
-const fonts = await Promise.all(['Arimo', 'Tinos', 'Carlito', 'Cousine'].map(async (name) => [
-  `${name} betűtípus (OFL-1.1)`, await text(`${modules}/@expo-google-fonts/${name.toLowerCase()}/LICENSE_FONT`),
+const fonts = await Promise.all(Object.entries(FAMILIES).map(async ([name, { file }]) => [
+  `${file} betűtípus${UNTOUCHED.includes(name) ? '' : ', csak a latin betűkkel'}`, await text(`${modules}/@expo-google-fonts/${name}/LICENSE_FONT`),
 ]));
 const bundled = await Promise.all([
   ['Liberation Sans betűtípus', 'standard_fonts/LICENSE_LIBERATION'], ['Foxit betűtípusok', 'standard_fonts/LICENSE_FOXIT'],

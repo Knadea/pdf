@@ -1,7 +1,8 @@
 // A lapon már meglévő szövegsorok: hol vannak, mi áll bennük, milyen betűvel.
 import { Util } from 'pdfjs-dist';
-import { baseline, closestFamily } from '../fonts.js';
+import { baseline, closestFamily, isTwin } from '../fonts.js';
 import { around, toBase } from '../marks.js';
+import { embedded, learnFonts, pageGlyphs } from './glyphs.js';
 
 /** Egy sor helyi koordinátái (a sor mentén, illetve arra merőlegesen lefelé) → pont a lapon. */
 const along = ([x, y], degrees, u, v) => {
@@ -9,14 +10,64 @@ const along = ([x, y], degrees, u, v) => {
   return [x + u * cos - v * sin, y + u * sin + v * cos];
 };
 
+/** A sor betűi egyenként, ha biztosan összeilleszthetők a sor szövegével; különben null. */
+function charsOf(line, glyphs, styleOf) {
+  const [ox, oy] = line.origin;
+  const angle = (line.degrees * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  const mine = [];
+  for (const glyph of glyphs) {
+    if (glyph.hidden || Math.abs(((glyph.turn - line.degrees + 540) % 360) - 180) > 2) continue;
+    const [dx, dy] = [glyph.x - ox, glyph.y - oy];
+    const [u, v] = [dx * cos + dy * sin, dy * cos - dx * sin];
+    if (Math.abs(v) < line.size * 0.45 && u > -0.05 * line.size && u < line.end - 0.02 * line.size) mine.push({ ...glyph, u, v });
+  }
+  if (!mine.length || mine.some((glyph) => glyph.mirrored)) return null;
+  mine.sort((a, b) => a.u - b.u);
+  // Ritkított szövegnél a betűk között is nagy a hely: ahhoz képest számít, mi a szóköz.
+  const gaps = mine.slice(0, -1).flatMap((glyph, i) => (glyph.text.trim() && mine[i + 1].text.trim() ? mine[i + 1].u - glyph.u - glyph.advance : []));
+  const usual = gaps.length > 2 ? Math.max(0, gaps.sort((a, b) => a - b)[gaps.length >> 1]) : 0;
+  const loose = usual > 0.03 * line.size ? usual : 0;
+  const chars = [];
+  mine.forEach((glyph, i) => {
+    const text = glyph.text.normalize('NFKC');
+    const next = mine[i + 1]?.u ?? glyph.u + glyph.advance;
+    const gap = next - glyph.u - glyph.advance;
+    const spaced = text.trim() && mine[i + 1]?.text.trim() && gap > loose + 0.15 * line.size;
+    const cell = { ...styleOf({ ...glyph, track: glyph.track + loose }), char: glyph.char, u: glyph.u, v: glyph.v, next: spaced ? glyph.u + glyph.advance : next, width: glyph.width };
+    // Egy jel több betűt is jelenthet (például az „fi” ikerbetű).
+    [...text].forEach((letter, part, all) => chars.push({ letter, cell, part, parts: all.length }));
+    if (spaced) chars.push({ letter: ' ', cell: { ...cell, char: '', u: glyph.u + glyph.advance, next, width: gap / line.size }, part: 0, parts: 1 });
+  });
+  while (chars.length && !chars.at(-1).letter.trim()) chars.pop();
+  while (chars.length && !chars[0].letter.trim()) chars.shift();
+  const bare = (value) => value.normalize('NFKC').replace(/\s/g, '');
+  return bare(chars.map(({ letter }) => letter).join('')) === bare(line.text) ? { chars, ops: new Set(mine.map(({ op }) => op)) } : null;
+}
+
+/** Kihagyhatók-e a sor kiírásai a lap kirajzolásából úgy, hogy más szöveg nem tűnik el velük. */
+function onlyIts(ops, chars, glyphs) {
+  const places = glyphs.filter((glyph) => ops.has(glyph.op) && glyph.text.trim()).length;
+  const letters = new Set(chars.filter(({ letter, cell }) => letter.trim() && cell.char).map(({ cell }) => cell));
+  return places === letters.size;
+}
+
 /**
- * @returns {{lines, hidden}} lines: [{text, x, y, angle, size, family, bold, italic, area, rect, vertical}],
+ * @returns {{lines, hidden}} lines: [{text, x, y, angle, size, family, bold, italic, area, rect, vertical, origin, length, chars?, ops?}],
  *   hidden: láthatatlan szöveg van a lapon, azaz egy korábban felismert szkennelés
  */
 export async function pdfLines(page, OPS) {
   const viewport = page.getViewport({ scale: 1 });
   const { items, styles } = await page.getTextContent();
-  const { fnArray, argsArray } = await page.getOperatorList(); // a betűtípusok adatait is ez tölti be
+  const operators = await page.getOperatorList(); // a betűtípusok adatait is ez tölti be
+  const { fnArray, argsArray } = operators;
+  let glyphs = [];
+  try {
+    glyphs = pageGlyphs(page, operators, OPS, viewport.transform);
+    learnFonts(page, glyphs);
+  } catch (error) {
+    console.warn('A lap betűi nem olvashatók egyenként', error);
+  }
   const hidden = fnArray.some((op, i) => op === OPS.setTextRenderingMode && argsArray[i][0] === 3);
 
   const lines = [];
@@ -50,32 +101,56 @@ export async function pdfLines(page, OPS) {
     lines.push({ text: item.str, origin: [x, y], degrees, size, length: width, end: width, widest: width, fontName: item.fontName });
   }
 
+  const fonts = new Map();
+  /** Betűtípus neve → {family, bold, italic, weight}: a hozzá legközelebbi beépített. */
+  const looks = (fontName) => {
+    if (!fonts.has(fontName)) {
+      const font = page.commonObjs.has(fontName) ? page.commonObjs.get(fontName) : {};
+      const name = (font.name ?? '').replace(/^[A-Z]{6}\+/, '');
+      const semi = /semi|demi|medium/i.test(name) && !/bold/i.test(name.replace(/(semi|demi)[ -]?bold/i, ''));
+      fonts.set(fontName, {
+        family: closestFamily(name, styles[fontName]?.fontFamily), twin: isTwin(name),
+        bold: Boolean(font.bold || font.black) || /bold|black|heavy/i.test(name),
+        italic: Boolean(font.italic) || /ital|obli/i.test(name),
+        weight: semi ? (/medium/i.test(name) ? 500 : 600) : undefined,
+        label: name.replace(/[,-].*|(PS)?MT$/g, '').replace(/([a-z])([A-Z])/g, '$1 $2'),
+      });
+    }
+    return fonts.get(fontName);
+  };
+  const styleOf = ({ font, size, stretch, skew, color, stroke, track }) => ({
+    ...looks(font), font: embedded.get(font) ? font : null, size, stretch, skew: Math.abs(skew) > 0.02 ? skew : 0, color, stroke, track,
+  });
+
   return {
     hidden,
-    lines: lines.map(({ text, origin, degrees, size, end, fontName }) => {
-      const font = page.commonObjs.has(fontName) ? page.commonObjs.get(fontName) : {};
-      const name = font.name ?? '';
-      const family = closestFamily(name.replace(/^[A-Z]{6}\+/, ''), styles[fontName]?.fontFamily);
+    lines: lines.map((line) => {
+      const { text, origin, degrees, size, end, fontName } = line;
+      const { family, bold, italic, weight, label } = looks(fontName);
       const [x, y] = along(origin, degrees, 0, -baseline(family) * size);
       const corners = [along(origin, degrees, -0.05 * size, -0.92 * size), along(origin, degrees, end + 0.05 * size, 0.25 * size)];
       const [p, q] = corners.map(([px, py]) => viewport.convertToPdfPoint(px, py));
       const [tail, tip] = [origin, along(origin, degrees, 10, 0)].map(([px, py]) => viewport.convertToPdfPoint(px, py));
+      const letters = charsOf(line, glyphs, styleOf);
+      const chars = letters?.chars;
       return {
-        text: text.trimEnd(), x, y, angle: (360 - degrees) % 360, size: Math.round(size * 10) / 10, family,
-        bold: Boolean(font.bold || font.black) || /bold|black|heavy|semibold/i.test(name),
-        italic: Boolean(font.italic) || /ital|obli/i.test(name),
+        text: chars ? chars.map(({ letter }) => letter).join('') : text.trimEnd(),
+        x, y, angle: (360 - degrees) % 360, size: Math.round(size * 10) / 10, family, bold, italic, weight,
         area: around(...corners),
         rect: [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])],
         vertical: Math.abs(tip[1] - tail[1]) > Math.abs(tip[0] - tail[0]), // álló sor a PDF saját koordinátáiban
+        origin, length: end, label: chars?.some(({ cell }) => cell.font) ? label : null, chars,
+        ops: chars && onlyIts(letters.ops, chars, glyphs) ? [...letters.ops] : null,
       };
     }),
   };
 }
 
 let ruler = null;
-export function textWidth(text, { family = 'arimo', bold, italic } = {}) {
+/** A szöveg szélessége egységnyi betűmérettel. */
+export function measure(text, font) {
   ruler ??= new OffscreenCanvas(1, 1).getContext('2d');
-  ruler.font = `${italic ? 'italic ' : ''}${bold ? '700 ' : ''}100px Lap-${family}`;
+  ruler.font = font;
   return ruler.measureText(text).width / 100;
 }
 
@@ -91,12 +166,13 @@ export function ocrLines(blocks, rotation, size, scale) {
     const [y0, y1] = [Math.min(...words.map((word) => word.bbox.y0)), Math.max(...words.map((word) => word.bbox.y1))];
     // A betűméretet a sor szélessége adja meg a legpontosabban, a magasság csak ésszerű határt szab.
     const height = (y1 - y0) / scale;
-    const fitted = (x1 - x0) / scale / textWidth(text);
+    const fitted = (x1 - x0) / scale / measure(text, '100px Lap-arimo');
     const letters = Math.max(height * 0.85, Math.min(height * 1.7, fitted));
     const base = Math.min(y1, Math.max(line.baseline.y0, line.baseline.y1)) / scale;
     return [{
       text, angle: rotation, size: Math.round(letters * 10) / 10, family: 'arimo', bold: false, italic: false,
       position: toBase(rotation, size, [x0 / scale, base - baseline('arimo') * letters]),
+      origin: toBase(rotation, size, [x0 / scale, base]), length: (x1 - x0) / scale,
       area: around(point(x0 - 0.06 * letters * scale, y0 - 0.08 * letters * scale), point(x1 + 0.06 * letters * scale, y1 + 0.08 * letters * scale)),
       words: words.map((word) => ({
         text: word.text, width: (word.bbox.x1 - word.bbox.x0) / scale,

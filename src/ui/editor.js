@@ -1,8 +1,10 @@
 // Egy lap szerkesztése nagy nézetben: szöveg, kitakarás, kiemelés, rajz.
-import { FAMILIES } from '../fonts.js';
-import { marksToSvg, moved, viewMatrix, viewSize } from '../marks.js';
+import { FAMILIES, LINE, baseline, faceOf } from '../fonts.js';
+import { around, marksToSvg, moved, skipped, viewMatrix, viewSize } from '../marks.js';
+import { baseStyle, compose, cssFont, follow, letters } from './compose.js';
 import { colorsOf } from './lines.js';
-import { isScan, pageSize, pageText, renderArea, renderPage } from './sources.js';
+import { similarFace, studyLine } from './look.js';
+import { isScan, pageSize, pageText, renderAlong, renderArea, renderPage } from './sources.js';
 
 const $ = (selector) => document.querySelector(selector);
 const COLORS = {
@@ -61,7 +63,7 @@ export function createEditor({ pages, setMarks, rotate, remove, undo, canUndo, r
     const list = marks().filter((mark) => mark.id !== hidden);
     if (preview) list.push(preview);
     // Írás közben a régi sor már ne látsszon a szövegdoboz alatt.
-    if (writing?.replaces) list.push({ type: 'text', id: 'iras', text: '', x: 0, y: 0, angle: 0, ...writing.style, replaces: writing.replaces });
+    if (writing?.replaces) list.push({ type: 'text', id: 'iras', x: 0, y: 0, angle: 0, runs: [], images: [], bars: [], replaces: writing.replaces });
     let svg = sheet.querySelector('svg');
     if (!svg) {
       sheet.insertAdjacentHTML('beforeend', '<svg><g></g></svg>');
@@ -103,6 +105,11 @@ export function createEditor({ pages, setMarks, rotate, remove, undo, canUndo, r
     }));
     $('#edit-font').hidden = kind !== 'text';
     if (kind === 'text') {
+      const own = (writing ?? mark)?.replaces?.label;
+      const first = $('#font-family option[value=eredeti]');
+      if (!own) first?.remove();
+      else if (first) first.textContent = `Eredeti (${own})`;
+      else $('#font-family').prepend(new Option(`Eredeti (${own})`, 'eredeti'));
       $('#font-family').value = value.family;
       for (const button of document.querySelectorAll('[data-style]')) button.setAttribute('aria-pressed', Boolean(value[button.dataset.style]));
     }
@@ -117,15 +124,22 @@ export function createEditor({ pages, setMarks, rotate, remove, undo, canUndo, r
   }
 
   /** Szín, méret, betűstílus: a kijelölt elemen, vagy a következő elemekhez. */
-  function change(patch) {
+  async function change(patch) {
+    const target = writing ?? (chosen && find(chosen));
+    if (target?.replaces) {
+      // A sor betűit előbb be kell tölteni, mert a helyüket a szélességük adja.
+      await loadFaces(target.replaces, { ...(writing?.style ?? target), ...patch });
+      if (target !== (writing ?? (chosen && find(chosen)))) return;
+    }
     const mark = chosen && find(chosen);
     const kind = writing ? 'text' : mark ? mark.type : tool;
     if (!writing?.replaces && !mark?.replaces) Object.assign(options[kind], patch);
     if (mark) {
       const { size: value, ...rest } = patch;
-      put({ ...mark, ...rest, ...(value ? { [kind === 'pen' ? 'width' : 'size']: value } : {}) });
+      const next = { ...mark, ...rest, ...(value ? { [kind === 'pen' ? 'width' : 'size']: value } : {}) };
+      put(next.replaces ? { ...next, ...compose(next) } : next);
     }
-    if (writing) { Object.assign(writing.style, patch); styleArea(); writing.area.focus(); }
+    if (writing) { Object.assign(writing.style, patch); fillArea(); writing.area.focus(); }
     refresh();
   }
 
@@ -157,7 +171,9 @@ export function createEditor({ pages, setMarks, rotate, remove, undo, canUndo, r
     drawTools();
 
     const box = $('#view-page');
-    const key = () => `${id}/${page.rotation}/${zoom}/${box.offsetWidth}/${box.offsetHeight}`;
+    // Az éppen átírt és a már átírt sorok nélkül rajzoljuk ki a lapot.
+    const gone = [...skipped(marks()), ...(writing?.replaces?.ops ?? [])];
+    const key = () => `${id}/${page.rotation}/${zoom}/${box.offsetWidth}/${box.offsetHeight}/${gone}`;
     let wanted = key();
     if (wanted === drawn) { await loadLines(page); drawMarks(); return; }
     const mine = ++run;
@@ -174,7 +190,7 @@ export function createEditor({ pages, setMarks, rotate, remove, undo, canUndo, r
       $('#view-in').disabled = zoom === ZOOMS.length - 1;
     }
     scale = whole * ZOOMS[zoom];
-    const canvas = await renderPage(page, page.rotation, () => scale * window.devicePixelRatio);
+    const canvas = await renderPage(page, page.rotation, () => scale * window.devicePixelRatio, gone);
     if (mine !== run) return;
     drawn = wanted;
     await loadLines(page);
@@ -191,64 +207,196 @@ export function createEditor({ pages, setMarks, rotate, remove, undo, canUndo, r
   }
 
   // ---- szövegírás
+  const loadFaces = (replaces, style) => {
+    const { base, chars } = replaces;
+    const text = 'aőű';
+    const wanted = new Set(chars.filter(({ cell }) => cell.font).map(({ cell }) => `100px ${cell.font}`));
+    const kinds = [style, { ...style, bold: base.bold }, { ...style, italic: base.italic }];
+    for (const cell of new Set(chars.map((char) => char.cell))) {
+      wanted.add(cssFont({ face: faceOf(cell) }, 100));
+      for (const { family, bold, italic } of kinds) {
+        wanted.add(cssFont({ face: faceOf({ family: family === 'eredeti' ? cell.family : family, bold, italic, weight: bold === base.bold ? cell.weight : undefined }) }, 100));
+      }
+    }
+    return Promise.all([...wanted].map((font) => document.fonts.load(font, text)));
+  };
+  const draft = () => ({ text: writing.text, links: writing.links, replaces: writing.replaces, ...writing.style });
+
+  /** A szövegdoboz tartalma: átírt sornál darabonként a saját betűivel, színével, méretével. */
+  function fillArea() {
+    const { area, style, replaces } = writing;
+    const caret = document.activeElement === area ? caretIn(area) : null;
+    if (!replaces) area.textContent = writing.text;
+    else {
+      const parts = [];
+      const { base } = replaces;
+      const ratio = style.size / base.size;
+      const same = style.family === base.family && style.bold === base.bold && style.italic === base.italic;
+      for (const { letter, cell } of letters(draft())) {
+        const face = faceOf({
+          family: style.family === base.family ? cell.family : style.family, bold: style.bold === base.bold ? cell.bold : style.bold,
+          italic: style.italic === base.italic ? cell.italic : style.italic, weight: style.bold === base.bold ? cell.weight : undefined,
+        });
+        const look = {
+          fontFamily: `${same && cell.font ? `${cell.font}, ` : ''}Lap-${face.family}`,
+          fontWeight: same && cell.font ? '400' : String(face.weight), fontStyle: (same && cell.font) || !face.italic ? 'normal' : 'italic',
+          fontSize: `${cell.size * ratio * scale}px`, letterSpacing: `${(cell.track ?? 0) * ratio * scale}px`,
+          color: (style.color === base.color && cell.color) || style.color,
+        };
+        const key = JSON.stringify(look);
+        if (parts.at(-1)?.key === key) parts.at(-1).text += letter;
+        else parts.push({ key, look, text: letter });
+      }
+      area.replaceChildren(...parts.map(({ look, text }) => {
+        const span = document.createElement('span');
+        Object.assign(span.style, look);
+        span.textContent = text;
+        return span;
+      }));
+    }
+    styleArea();
+    if (caret !== null) placeCaret(area, caret);
+  }
+  function caretIn(area) {
+    const selection = getSelection();
+    if (!selection.rangeCount || !area.contains(selection.focusNode)) return writing.text.length;
+    const range = document.createRange();
+    range.selectNodeContents(area);
+    range.setEnd(selection.focusNode, selection.focusOffset);
+    return range.toString().length;
+  }
+  function placeCaret(area, at) {
+    const walker = document.createTreeWalker(area, NodeFilter.SHOW_TEXT);
+    let left = at;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (left <= node.length) { getSelection().collapse(node, left); return; }
+      left -= node.length;
+    }
+    getSelection().selectAllChildren(area);
+    getSelection().collapseToEnd();
+  }
+
   function styleArea() {
-    const { area, style, x, y, angle } = writing;
+    const { area, style, x, y, angle, replaces } = writing;
     const { rotation } = current();
     const [a, b, c, d, e, f] = viewMatrix(rotation, size);
+    const family = style.family === 'eredeti' ? 'arimo' : style.family;
+    const face = faceOf({ ...style, family });
     area.style.left = `${(a * x + c * y + e) * scale}px`;
     area.style.top = `${(b * x + d * y + f) * scale}px`;
-    area.style.transform = `rotate(${rotation - angle}deg)`;
-    area.style.fontSize = `${style.size * scale}px`;
+    // Átírt sornál az alapvonal a rögzített pont, új szövegnél a doboz sarka.
+    area.style.transform = `rotate(${rotation - angle}deg)${replaces ? ` translateY(${-baseline(family) * style.size * scale}px)` : ''}`;
+    area.style.font = `${face.italic ? 'italic ' : ''}${face.weight} ${style.size * scale}px/${LINE} Lap-${family}`;
     area.style.color = style.color;
-    area.style.fontFamily = `Lap-${style.family}`;
-    area.style.fontWeight = style.bold ? 700 : 400;
-    area.style.fontStyle = style.italic ? 'italic' : 'normal';
     area.style.textDecoration = style.underline ? 'underline' : 'none';
-    area.style.width = area.style.height = '0';
-    area.style.width = `${area.scrollWidth + style.size * scale}px`;
-    area.style.height = `${area.scrollHeight}px`;
+    area.style.minWidth = `${style.size * scale * 0.5}px`;
   }
+  const loading = new WeakMap(); // egy sort elég egyszer elemezni
+  /** A sor eredeti kinézete és az eltüntetéséhez szükséges adatok. */
+  async function study(page, line) {
+    const { chars, scan, label, text, ops, area, rect, vertical } = line;
+    if (chars) {
+      // A háttér színe akkor kell, ha a régi szöveget nem lehet kivenni a fájlból, csak letakarni.
+      const colors = colorsOf(await renderArea(page, area, Math.min(8, 60 / line.size)));
+      const unsure = chars.filter(({ cell }) => cell.font && !cell.twin);
+      if (unsure.length) {
+        const near = await similarFace(line, unsure[unsure.length >> 1].cell, (part, zoomed) => renderAlong(page, line, part, zoomed));
+        const main = unsure[unsure.length >> 1].cell.font;
+        for (const { cell } of near ? unsure : []) if (cell.font === main) Object.assign(cell, { family: near.family, weight: near.weight });
+      }
+      return { x: line.origin[0], y: line.origin[1], replaces: { ...area, rect, vertical, scan: false, text, chars, ops, label, color: colors.back, base: baseStyle(line, colors.ink) } };
+    }
+    const seen = scan ? await studyLine(line, (part, zoomed) => renderAlong(page, line, part, zoomed)) : null;
+    const turn = (-line.angle * Math.PI) / 180;
+    const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+    const at = (u, v) => [line.origin[0] + u * cos - v * sin, line.origin[1] + u * sin + v * cos];
+    if (seen) {
+      const [x, y] = at(...seen.shift);
+      const { u, v, ...patch } = seen.patch;
+      const [px, py] = at(u, v);
+      return {
+        x, y,
+        replaces: {
+          ...around([area.x, area.y], [area.x + area.w, area.y + area.h]), rect, vertical, scan: true, text: seen.text, chars: seen.chars, words: seen.words, color: seen.color,
+          patch: { ...patch, x: px, y: py, angle: line.angle }, base: baseStyle(seen, seen.color),
+        },
+      };
+    }
+    // Nem sikerült betűkre bontani: a legközelebbi beépített betűtípussal, a háttér színével takarva.
+    const colors = colorsOf(await renderArea(page, area, Math.min(8, 60 / line.size)));
+    const { family, bold, italic, weight, size: tall } = line;
+    const each = [...text];
+    const cells = each.map((letter, i) => ({
+      letter, part: 0, parts: 1,
+      cell: { family, bold, italic, weight, font: null, size: tall, color: colors.ink, char: letter, u: (line.length * i) / each.length, next: (line.length * (i + 1)) / each.length, v: 0, width: line.length / each.length / tall },
+    }));
+    return { x: line.origin[0], y: line.origin[1], replaces: { ...area, rect, vertical, scan, text, chars: cells, color: colors.back, base: baseStyle({ chars: cells }, colors.ink) } };
+  }
+
+  let opening = 0;
   async function write({ mark, line, x, y }) {
     const page = id;
-    const source = lines[line];
-    // A sor színeit nagyításból olvassuk ki: apró betűnél a kis képen minden szürkés.
-    const colors = source && colorsOf(await renderArea(current(), source.area, Math.min(8, 60 / source.size)));
-    if (id !== page || writing) return;
-    const area = document.createElement('textarea');
-    area.id = 'writing';
-    area.spellcheck = false;
-    area.setAttribute('aria-label', 'Szöveg');
+    const mine = ++opening;
     let origin = mark ?? { x, y, angle: current().rotation, text: '', ...options.text };
     if (line !== undefined) {
-      const { rect, vertical, scan } = source;
-      origin = { ...source, underline: false, color: colors.ink, replaces: { ...source.area, rect, vertical, scan, line, color: colors.back } };
+      const source = lines[line];
+      sheet.classList.add('busy');
+      try {
+        if (!loading.has(source)) loading.set(source, study(current(), source));
+        const known = await loading.get(source);
+        origin = {
+          x: known.x, y: known.y, angle: source.angle, text: known.replaces.text, links: known.replaces.chars.map((_, i) => i),
+          ...known.replaces.base, replaces: { ...known.replaces, line, at: [known.x, known.y] },
+        };
+      } catch (error) {
+        loading.delete(source);
+        console.error('A sor nem írható át', error);
+        return;
+      } finally { sheet.classList.remove('busy'); }
     }
-    area.value = origin.text;
+    if (origin.replaces) await loadFaces(origin.replaces, origin);
+    if (id !== page || writing || mine !== opening) return;
+    const area = document.createElement('div');
+    area.id = 'writing';
+    area.contentEditable = 'plaintext-only';
+    area.spellcheck = false;
+    area.setAttribute('role', 'textbox');
+    area.setAttribute('aria-multiline', 'true');
+    area.setAttribute('aria-label', 'Szöveg');
+    if (origin.replaces) area.style.background = 'none'; // a régi sor már nincs ott, a szomszédok látsszanak
     writing = {
-      mark, area, before: origin, replaces: origin.replaces, x: origin.x, y: origin.y, angle: origin.angle, style: styleOf(origin),
+      mark, area, before: origin, text: origin.text, links: origin.links, replaces: origin.replaces, x: origin.x, y: origin.y, angle: origin.angle, style: styleOf(origin),
     };
     chosen = null;
     sheet.append(area);
-    area.oninput = styleArea;
-    styleArea();
-    drawMarks();
-    drawTools();
+    area.oninput = () => {
+      const text = area.textContent.replaceAll('\u00a0', ' ');
+      if (writing.links) writing.links = follow(writing.text, writing.links, text);
+      writing.text = text;
+    };
+    fillArea();
+    refresh();
     area.focus();
-    // A betűtípus betöltése után a doboz mérete is pontos.
-    document.fonts.ready.then(() => { if (writing?.area === area) styleArea(); });
+    placeCaret(area, writing.text.length);
   }
   function finishWriting() {
+    opening++;
     if (!writing) return false;
     const { mark, area, before, replaces, style, x, y, angle } = writing;
-    const text = area.value.replace(/\s+$/, '');
+    const text = writing.text.replace(/\s+$/, '');
+    let links = writing.links?.slice(0, [...text].length);
     writing = null;
     area.remove();
     const changed = text !== before.text || STYLES.some((key) => style[key] !== before[key]);
-    if (!text && !replaces) {
+    // Ha végül minden az eredeti, maradjon is az eredeti sor.
+    if (replaces && text === replaces.text) links = replaces.chars.map((_, i) => i);
+    const original = replaces && text === replaces.text && STYLES.every((key) => style[key] === replaces.base[key])
+      && x === replaces.at[0] && y === replaces.at[1];
+    if (original || (!text && !replaces)) {
       if (mark) setMarks(id, marks().filter((other) => other.id !== mark.id));
     } else if (changed) {
-      const next = { type: 'text', id: mark?.id ?? newId(), x, y, angle, text, ...style, ...(replaces ? { replaces } : {}) };
-      put(next);
+      const next = { type: 'text', id: mark?.id ?? newId(), x, y, angle, text, ...style, ...(replaces ? { replaces, links } : {}) };
+      put(replaces ? { ...next, ...compose(next) } : next);
       // Az új szöveg utána rögtön odébb húzható, ha nem jó helyre került.
       if (!replaces) {
         chosen = next.id;
@@ -268,7 +416,7 @@ export function createEditor({ pages, setMarks, rotate, remove, undo, canUndo, r
   const markAt = (event) => find(event.target.closest?.('[data-mark]')?.dataset.mark);
 
   sheet.onpointerdown = (event) => {
-    if (event.button !== 0 || !size || !sheet.querySelector('svg') || event.target.matches('textarea')) return;
+    if (event.button !== 0 || !size || !sheet.querySelector('svg') || event.target.closest('#writing')) return;
     event.preventDefault();
     if (finishWriting()) return;
     const start = point(event);
@@ -358,8 +506,11 @@ export function createEditor({ pages, setMarks, rotate, remove, undo, canUndo, r
       refresh();
     } else if (button?.dataset.size) {
       const mark = chosen && find(chosen);
-      const list = SIZES[writing ? 'text' : mark ? mark.type : tool];
+      const list = [...SIZES[writing ? 'text' : mark ? mark.type : tool]];
       const now = writing?.style.size ?? mark?.size ?? mark?.width ?? options[tool].size;
+      const own = (writing ?? mark)?.replaces?.base.size;
+      if (own && !list.includes(own)) list.push(own);
+      list.sort((a, b) => a - b);
       const next = button.dataset.size > 0 ? list.find((value) => value > now) : list.findLast((value) => value < now);
       if (next) change({ size: next });
     } else if (button?.dataset.style) {

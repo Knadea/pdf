@@ -1,6 +1,8 @@
 import { chunks, moveBefore, parseRanges } from './ranges.js';
 import { addSource, hasWidgets, isScan, pageSize, renderRedacted, sources, thumbnail } from './sources.js';
-import { covers, marksToSvg, overlaps } from '../marks.js';
+import { covers, marksToSvg, overlaps, skipped } from '../marks.js';
+import { FACES, faceFile } from '../fonts.js';
+import { embedded } from './glyphs.js';
 import { createEditor } from './editor.js';
 import { runJob } from './jobs.js';
 import { recognize } from './ocr.js';
@@ -40,6 +42,11 @@ function timeTravel(from, to) {
   apply(from.pop(), selected);
 }
 
+// A beépített betűtípusok; mindegyik csak akkor töltődik be, amikor kell.
+for (const face of FACES) {
+  document.fonts.add(new FontFace(`Lap-${face.family}`, `url(${faceFile(face)})`, { weight: String(face.weight), style: face.italic ? 'italic' : 'normal' }));
+}
+
 // ---------------------------------------------------------------- lapok rajzolása
 const cells = new Map();
 const addTile = document.createElement('button');
@@ -55,8 +62,9 @@ const observer = new IntersectionObserver((entries) => {
 }, { root: $('#scroll'), rootMargin: '500px' });
 
 async function loadThumb(cell, wanted = () => visible.has(cell)) {
-  const thumb = await thumbnail(cell.page, wanted);
-  if (!thumb) return;
+  const { page } = cell;
+  const thumb = await thumbnail(page, wanted);
+  if (!thumb || (cell.page !== page && cell.thumb)) return;
   cell.thumb = thumb;
   const paper = document.createElement('div');
   paper.className = 'paper';
@@ -135,7 +143,8 @@ function render() {
       cells.set(page.id, cell);
     }
     const turned = cell.page?.rotation !== page.rotation;
-    const redrawn = cell.page?.marks !== page.marks;
+    const before = cell.page;
+    const redrawn = before?.marks !== page.marks;
     cell.page = page;
     cell.querySelector('.label').textContent = i + 1;
     if (page.ocr) cell.querySelector('.label').insertAdjacentHTML('beforeend', '<span class="badge" title="A szöveg felismerve">szöveg</span>');
@@ -143,7 +152,11 @@ function render() {
     else grid.insertBefore(cell, at);
     if (fresh) observer.observe(cell);
     else if (turned) fitThumb(cell);
-    if (!fresh && redrawn && cell.thumb) drawThumbMarks(cell);
+    if (!fresh && redrawn && cell.thumb) {
+      // Átírt szövegnél a lap képe is más: a régi sor nélkül rajzoljuk ki.
+      if (skipped(before.marks ?? []).join() === skipped(page.marks ?? []).join()) drawThumbMarks(cell);
+      else loadThumb(cell, () => cell.page === page);
+    }
   });
 
   const count = sources.map(() => 0);
@@ -461,7 +474,10 @@ async function produce(list, { compress, ranges }, signal, show) {
     ready.push(await describe(page));
   }
   signal.throwIfAborted();
-  const job = runJob('build', { files, compress, ranges, pages: ready }, show);
+  // Az átírt sorokhoz a fájlok saját betűtípusai is kellenek.
+  const names = new Set(ready.flatMap(({ marks = [] }) => marks.flatMap(({ runs = [] }) => runs.flatMap(({ font }) => font ?? []))));
+  const fonts = Object.fromEntries([...names].map((name) => [name, embedded.get(name).data]));
+  const job = runJob('build', { files, compress, ranges, pages: ready, fonts }, show);
   signal.addEventListener('abort', job.cancel, { once: true });
   return job.result;
 }

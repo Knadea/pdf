@@ -1,6 +1,6 @@
 // A megnyitott fájlok kezelése: beolvasás, jelszó, bélyegképek.
 import * as pdfjs from 'pdfjs-dist';
-import { covers, viewMatrix } from '../marks.js';
+import { covers, skipped, viewMatrix } from '../marks.js';
 import { runJob } from './jobs.js';
 import { pdfLines } from './lines.js';
 
@@ -58,7 +58,21 @@ export async function addSource(file, askPassword) {
   return { index: sources.length - 1, signed };
 }
 
-export async function renderPage({ file, number }, rotation, fit) {
+/** Kihagyja a kirajzolásból a megadott sorszámú szövegkiírásokat. */
+function without(ops) {
+  if (!ops.length) return undefined;
+  const gone = new Set(ops);
+  let [at, count] = [0, 0];
+  let last = -1;
+  return (i, { fnArray }) => {
+    if (i < at) [at, count] = [0, 0];
+    for (; at <= i; at++) if (fnArray[at] === pdfjs.OPS.showText) last = count++;
+    return fnArray[i] !== pdfjs.OPS.showText || !gone.has(last);
+  };
+}
+
+/** A lap képe; az átírt sorok (`ops`) nélkül. */
+export async function renderPage({ file, number, marks = [] }, rotation, fit, ops = skipped(marks)) {
   const page = await sources[file].doc.getPage(number);
   const total = (page.rotate + rotation) % 360;
   const base = page.getViewport({ scale: 1, rotation: total });
@@ -66,7 +80,7 @@ export async function renderPage({ file, number }, rotation, fit) {
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(viewport.width));
   canvas.height = Math.max(1, Math.round(viewport.height));
-  await page.render({ canvas, viewport, background: '#fff' }).promise;
+  await page.render({ canvas, viewport, background: '#fff', operationsFilter: without(ops) }).promise;
   page.cleanup();
   return canvas;
 }
@@ -82,6 +96,20 @@ export async function renderArea({ file, number }, { x, y, w, h }, scale) {
   return canvas;
 }
 
+/** A lap részlete egy elforgatott sor irányából nézve; origin a sor kezdőpontja, u, v attól mérve. */
+export async function renderAlong(source, { origin: [x, y], angle }, { u, v, w, h }, scale) {
+  const page = await sources[source.file].doc.getPage(source.number);
+  const [a, b, c, d, e, f] = viewMatrix(angle, await pageSize(source));
+  const viewport = page.getViewport({
+    scale, rotation: (page.rotate + angle) % 360, offsetX: -(a * x + c * y + e + u) * scale, offsetY: -(b * x + d * y + f + v) * scale,
+  });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(w * scale);
+  canvas.height = Math.ceil(h * scale);
+  await page.render({ canvas, viewport, background: '#fff' }).promise;
+  return canvas;
+}
+
 /** A lap mérete pontban, a felhasználói forgatás nélkül. */
 export async function pageSize({ file, number }) {
   const { width, height } = (await sources[file].doc.getPage(number)).getViewport({ scale: 1 });
@@ -92,12 +120,22 @@ export async function pageSize({ file, number }) {
 export async function renderRedacted(page, rotation, fit) {
   const canvas = await renderPage(page, rotation, fit);
   const marks = page.marks ?? [];
-  const boxes = [...marks.filter((mark) => mark.type === 'box'), ...covers(marks)];
-  if (!boxes.length) return canvas;
+  const gone = covers(marks);
+  const boxes = [...marks.filter((mark) => mark.type === 'box'), ...gone.filter(({ patch, ops }) => !patch && !ops)];
+  if (!boxes.length && !gone.length) return canvas;
   const size = await pageSize(page);
   const [a, b, c, d, e, f] = viewMatrix(rotation, size);
   const scale = canvas.width / (rotation % 180 ? size.height : size.width);
   const paint = canvas.getContext('2d');
+  for (const { patch } of gone) {
+    if (!patch) continue;
+    const image = await createImageBitmap(patch.blob);
+    paint.setTransform(scale * a, scale * b, scale * c, scale * d, scale * e, scale * f);
+    paint.translate(patch.x, patch.y);
+    paint.rotate((-patch.angle * Math.PI) / 180);
+    paint.drawImage(image, 0, 0, patch.w, patch.h);
+    paint.resetTransform();
+  }
   for (const { x, y, w, h, color } of boxes) {
     const xs = [x, x + w].flatMap((px) => [y, y + h].map((py) => (a * px + c * py + e) * scale));
     const ys = [x, x + w].flatMap((px) => [y, y + h].map((py) => (b * px + d * py + f) * scale));
@@ -147,21 +185,22 @@ function pump() {
 /** Bélyegkép, egyszer kirajzolva; `wanted` jelzi, hogy még látszik-e, mire sorra kerül. */
 export function thumbnail(page, wanted) {
   const { thumbs } = sources[page.file];
-  if (thumbs.has(page.number)) return Promise.resolve(thumbs.get(page.number));
+  const key = [page.number, ...skipped(page.marks ?? [])].join();
+  if (thumbs.has(key)) return Promise.resolve(thumbs.get(key));
   return new Promise((resolve) => {
     queue.push(async () => {
-      if (!thumbs.has(page.number)) {
+      if (!thumbs.has(key)) {
         if (!wanted()) return resolve(null);
         try {
           const canvas = await renderPage(page, 0, (v) => THUMB / Math.max(v.width, v.height));
           const blob = await new Promise((done) => canvas.toBlob(done, 'image/webp', 0.85));
-          thumbs.set(page.number, { url: URL.createObjectURL(blob), width: canvas.width, height: canvas.height });
+          thumbs.set(key, { url: URL.createObjectURL(blob), width: canvas.width, height: canvas.height });
         } catch (error) {
           console.warn('Nem rajzolható oldal', error);
           return resolve(null);
         }
       }
-      return resolve(thumbs.get(page.number));
+      return resolve(thumbs.get(key));
     });
     pump();
   });

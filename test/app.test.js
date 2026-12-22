@@ -7,7 +7,8 @@ import path from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from 'playwright';
-import { PDFDocument, StandardFonts, degrees } from '@cantoo/pdf-lib';
+import fontkit from '@cantoo/fontkit';
+import { PDFDocument, StandardFonts, TextRenderingMode, degrees, rgb, setTextRenderingMode } from '@cantoo/pdf-lib';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { createQpdf } from '../src/engine/qpdf.js';
 
@@ -332,7 +333,7 @@ test('meglévő szöveg átírása, betűtípus, félkövér, dőlt, aláhúzott
   await page.click('#edit');
   await page.locator('[data-line]').nth(1).click();
   const area = page.locator('#writing');
-  assert.equal(await area.inputValue(), 'Regi osszeg: 1000 Ft');
+  assert.equal(await area.textContent(), 'Regi osszeg: 1000 Ft');
   assert.equal(await page.inputValue('#font-family'), 'tinos');
   await area.fill('Új összeg: 2500 Ft, őszi');
   await page.selectOption('#font-family', 'carlito');
@@ -351,6 +352,117 @@ test('meglévő szöveg átírása, betűtípus, félkövér, dőlt, aláhúzott
 
   await page.click('#undo');
   assert.match(await texts(await saveAs('vissza.pdf')), /Regi osszeg: 1000 Ft/);
+});
+
+/** A lap üres részére kattint: az írás befejeződik. */
+async function finishLine() {
+  const box = await page.locator('#view-sheet').boundingBox();
+  await page.mouse.click(box.x + box.width * 0.95, box.y + 20);
+  await page.locator('#writing').waitFor({ state: 'detached' });
+  await page.waitForTimeout(300); // a lap a régi sor nélkül újrarajzolódik
+}
+const sheetImage = async () => (await page.locator('#view-sheet').screenshot()).toString('base64');
+
+test('az átírt sor megtartja a fájl saját betűit, vegyes stílusát, és visszaállítható', async () => {
+  const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+  const load = async (name) => doc.embedFont(await readFile(path.join(root, 'dist/ui/fonts', name)), { subset: true });
+  const [plain, bold] = [await load('Lora-400.ttf'), await load('Lora-700.ttf')];
+  const sheet = doc.addPage([595, 400]);
+  const start = 'A havi díj ';
+  sheet.drawText(start, { x: 60, y: 300, size: 16, font: plain });
+  sheet.drawText('12 500 Ft', { x: 60 + plain.widthOfTextAtSize(start, 16), y: 300, size: 16, font: bold, color: rgb(0.8, 0.1, 0.1) });
+  const source = path.join(dir, 'vegyes.pdf');
+  await writeFile(source, await doc.save());
+  await choose('#open', [source]);
+  await waitPages(1);
+  await page.click('#edit');
+  const line = page.locator('[data-line]').first();
+  await line.waitFor({ state: 'attached' });
+  await page.waitForTimeout(300);
+  const before = await sheetImage();
+
+  // Stílus oda és vissza, majd ugyanaz a szöveg: pontosan az eredeti sor marad.
+  await line.click();
+  await page.locator('#writing').waitFor();
+  assert.equal(await page.inputValue('#font-family'), 'eredeti');
+  await page.click('[data-style=italic]');
+  await page.locator('[data-style=italic][aria-pressed=true]').waitFor();
+  await page.click('[data-style=italic]');
+  await page.locator('[data-style=italic][aria-pressed=false]').waitFor();
+  await finishLine();
+  assert.equal(await page.locator('#view-sheet [data-mark]').count(), 0);
+  assert.equal(await sheetImage(), before);
+
+  await line.click();
+  await page.keyboard.press('End');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('0'); // 12 500 → 10 500
+  await finishLine();
+  await page.click('#view-undo');
+  await page.waitForTimeout(300);
+  assert.equal(await sheetImage(), before);
+
+  await line.click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' 00');
+  await finishLine();
+  await page.click('#view-close');
+  const file = await saveAs('vegyes ki.pdf');
+  const [{ text, items }] = await readPages(file);
+  assert.match(text.replace(/\s+/g, ' '), /A havi díj 12 500 Ft 00/);
+  assert.ok(Math.abs(items[0].transform[4] - 60) < 0.2 && Math.abs(items[0].transform[5] - 300) < 0.2, `hely: ${items[0].transform}`);
+  const used = (await fontsOf(file)).join();
+  assert.match(used, /Lora-Regular/);
+  assert.match(used, /Lora-Bold/);
+  assert.doesNotMatch(used, /Arimo|Tinos/);
+});
+
+test('képként lévő szöveg átírása a hozzá hasonló betűtípussal', async () => {
+  const picture = await page.evaluate(async () => {
+    await document.fonts.load('600 40px Lap-cormorant-garamond');
+    const canvas = new OffscreenCanvas(1190, 800);
+    const paint = canvas.getContext('2d');
+    paint.fillStyle = '#fbf6ec';
+    paint.fillRect(0, 0, 1190, 800);
+    paint.fillStyle = '#7a1f2b';
+    paint.font = '600 88px Lap-cormorant-garamond';
+    paint.fillText('Meghívó egy estére', 120, 300);
+    paint.fillText('a kertben, vacsorára', 120, 390);
+    const bytes = new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer());
+    return bytes.toBase64();
+  });
+  const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+  const font = await doc.embedFont(await readFile(path.join(root, 'dist/ui/fonts/Arimo-400.ttf')), { subset: true });
+  const sheet = doc.addPage([595, 400]);
+  sheet.drawImage(await doc.embedPng(Buffer.from(picture, 'base64')), { x: 0, y: 0, width: 595, height: 400 });
+  // Láthatatlan, csak közelítőleg a helyén lévő felismert szöveg, ahogy a szkennerek is mentik.
+  sheet.pushOperators(setTextRenderingMode(TextRenderingMode.Invisible));
+  sheet.drawText('Meghívó egy estére', { x: 61, y: 252, size: 36, font });
+  sheet.drawText('a kertben, vacsorára', { x: 61, y: 207, size: 36, font });
+  const source = path.join(dir, 'kepes.pdf');
+  await writeFile(source, await doc.save());
+  await choose('#open', [source]);
+  await waitPages(1);
+  await page.click('#edit');
+  const line = page.locator('[data-line]').first();
+  await line.waitFor({ state: 'attached' });
+  await line.click();
+  await page.locator('#writing').waitFor();
+  assert.equal(await page.inputValue('#font-family'), 'cormorant-garamond');
+  assert.ok(Math.abs(parseFloat((await page.locator('#edit-size b').textContent()).replace(',', '.')) - 44) < 1.5);
+  await page.keyboard.press('End');
+  await page.keyboard.type(' ma');
+  await finishLine();
+  await shot('9-kepes-atiras');
+  // A változatlan szavak az eredeti kép részei maradnak.
+  assert.equal(await page.locator('#view-sheet [data-mark] image').count(), 3);
+  await page.click('#view-close');
+  const file = await saveAs('kepes ki.pdf');
+  assert.match((await texts(file)).replace(/\s+/g, ' '), /Meghívó egy estére ma/);
+  assert.match((await fontsOf(file)).join(), /CormorantGaramond/);
 });
 
 test('licencek a programban', async () => {
