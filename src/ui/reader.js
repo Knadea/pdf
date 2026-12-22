@@ -2,6 +2,7 @@
 import { TextLayer } from 'pdfjs-dist';
 import { marksToSvg, viewMatrix, viewSize } from '../marks.js';
 import { kindOf, valueOf } from './forms.js';
+import { createSide } from './side.js';
 import { annotationsOf, linkTarget, pageSize, renderPage, textOf, viewportOf } from './sources.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -21,6 +22,8 @@ export function createReader({ pages, openLink, setField, typing, onForm }) {
   let scale = 1;
   let run = 0;
   let open = false;
+  let aim = null; // {index, top}: ide ugrottunk; a fájl végén a kért lap nem feltétlenül ér a látható rész tetejére
+  const side = createSide({ go: (index) => go(index) });
 
   const observer = new IntersectionObserver((entries) => {
     for (const { target, isIntersecting } of entries) {
@@ -223,6 +226,7 @@ export function createReader({ pages, openLink, setField, typing, onForm }) {
       now.forEach((view, i) => {
         if (view.page === list[i]) return;
         view.page = list[i];
+        side.refresh(i, list[i]);
         repaint(view).catch((error) => console.warn('Nem rajzolható oldal', error));
       });
       return;
@@ -247,6 +251,8 @@ export function createReader({ pages, openLink, setField, typing, onForm }) {
     box.replaceChildren(...[...views.values()].map(({ node }) => node));
     $('#reader-count').textContent = `/ ${list.length}`;
     $('#reader-page').max = list.length;
+    aim = null;
+    side.show(list, sizes);
     layout();
     if (target !== undefined) go(target);
     for (const { node } of views.values()) observer.observe(node);
@@ -254,17 +260,24 @@ export function createReader({ pages, openLink, setField, typing, onForm }) {
   }
 
   const currentIndex = () => {
+    if (aim && Math.abs(box.scrollTop - aim.top) < 2) return aim.index;
     const line = box.scrollTop + box.clientHeight / 3;
     return Math.max(0, [...views.values()].findLastIndex(({ node }) => node.offsetTop <= line));
   };
   function status() {
-    if (document.activeElement !== $('#reader-page')) $('#reader-page').value = currentIndex() + 1;
+    const index = currentIndex();
+    side.mark(index);
+    if (document.activeElement !== $('#reader-page')) $('#reader-page').value = index + 1;
     $('#reader-zoom').textContent = `${Math.round((scale / POINT) * 100)}%`;
     $('#reader-fit').setAttribute('aria-pressed', zoom === null);
   }
   function go(index) {
-    const view = [...views.values()][Math.max(0, Math.min(views.size - 1, index))];
-    if (view) box.scrollTop = view.node.offsetTop - 16;
+    const place = Math.max(0, Math.min(views.size - 1, index));
+    const view = [...views.values()][place];
+    if (view) {
+      box.scrollTop = view.node.offsetTop - 16;
+      aim = { index: place, top: box.scrollTop };
+    }
     status();
   }
   function setZoom(value, anchor) {
@@ -456,6 +469,7 @@ export function createReader({ pages, openLink, setField, typing, onForm }) {
       $('#reader-search').hidden = true;
       for (const view of views.values()) { observer.unobserve(view.node); view.near = false; clear(view); }
       views.clear();
+      side.clear();
       box.replaceChildren();
     },
     key(event) {

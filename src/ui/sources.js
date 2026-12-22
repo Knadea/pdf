@@ -188,6 +188,25 @@ export const linkTarget = async ({ file }, dest) => {
   return (typeof place[0] === 'number' ? place[0] : await doc.getPageIndex(place[0])) + 1;
 };
 
+/** A fájl tartalomjegyzéke sorban: {title, depth, number}, ahol number a céllap (1-től). Egyszer olvassa ki. */
+export function outlineOf(file, most) {
+  const source = sources[file];
+  source.outline ??= (async () => {
+    const flat = [];
+    const walk = (items, depth) => {
+      for (const { title, dest, items: inner } of items ?? []) {
+        if (flat.length >= most) return;
+        if (dest && title.trim()) flat.push({ title: title.trim(), depth, dest });
+        walk(inner, depth + 1);
+      }
+    };
+    walk(await source.doc.getOutline(), 0);
+    const numbers = await Promise.all(flat.map(({ dest }) => linkTarget({ file }, dest).catch(() => null)));
+    return flat.map(({ title, depth }, i) => ({ title, depth, number: numbers[i] })).filter(({ number }) => number);
+  })();
+  return source.outline;
+}
+
 /** A lapon már meglévő szövegsorok (egyszer kiolvasva). */
 export async function pageText({ file, number }) {
   const { texts, doc } = sources[file];

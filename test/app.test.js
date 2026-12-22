@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron } from 'playwright';
 import { strFromU8, unzipSync } from 'fflate';
 import fontkit from '@cantoo/fontkit';
-import { PDFDocument, PDFName, PDFString, StandardFonts, TextRenderingMode, degrees, rgb, setTextRenderingMode } from '@cantoo/pdf-lib';
+import { PDFDocument, PDFHexString, PDFName, PDFString, StandardFonts, TextRenderingMode, degrees, rgb, setTextRenderingMode } from '@cantoo/pdf-lib';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { createQpdf } from '../src/engine/qpdf.js';
 
@@ -537,6 +537,64 @@ async function makeBook(name, count) {
   await writeFile(file, await doc.save());
   return file;
 }
+test('oldalsáv: ugrás a lapok kis képeivel és a tartalomjegyzékkel', async () => {
+  const file = await makeBook('Regény', 9);
+  const doc = await PDFDocument.load(await readFile(file));
+  const { context } = doc;
+  const root = context.nextRef();
+  const refs = ['Első rész', 'Második rész'].map(() => context.nextRef());
+  const child = context.nextRef();
+  const entry = (title, index, more) => context.obj({ Title: PDFHexString.fromText(title), Dest: [doc.getPage(index).ref, 'Fit'], ...more });
+  context.assign(refs[0], entry('Első rész', 0, { Parent: root, Next: refs[1], First: child, Last: child, Count: 1 }));
+  context.assign(child, entry('Őszi fejezet', 3, { Parent: refs[0] }));
+  context.assign(refs[1], entry('Második rész', 6, { Parent: root, Prev: refs[0] }));
+  context.assign(root, context.obj({ Type: 'Outlines', First: refs[0], Last: refs[1], Count: 3 }));
+  doc.catalog.set(PDFName.of('Outlines'), root);
+  await writeFile(file, await doc.save());
+
+  await choose('#open', [file]);
+  const minis = page.locator('#side-pages button');
+  await minis.first().locator('img').waitFor();
+  assert.equal(await minis.count(), 9);
+  assert.equal(await minis.nth(8).locator('img').count(), 0); // a távoli lapok képe csak odagörgetve készül el
+  const here = () => page.locator('#side-pages [aria-current]').getAttribute('aria-label');
+  assert.equal(await here(), '1. oldal');
+  await minis.nth(4).click();
+  assert.equal(await page.inputValue('#reader-page'), '5');
+  assert.equal(await here(), '5. oldal');
+  await shot('20-oldalsav');
+
+  // Olvasás közben a sáv követi a lapot, az utolsóra ugorva is az utolsó a jelölt.
+  await page.locator('#reader-scroll').evaluate((node) => { node.scrollTop = node.scrollHeight; });
+  await page.waitForFunction(() => document.querySelector('#side-pages [aria-current]').getAttribute('aria-label') === '9. oldal');
+  await minis.nth(8).locator('img').waitFor();
+  const inside = await page.evaluate(() => {
+    const [a, b] = ['#side-pages', '#side-pages [aria-current]'].map((selector) => document.querySelector(selector).getBoundingClientRect());
+    return b.top >= a.top && b.bottom <= a.bottom + 1;
+  });
+  assert.ok(inside);
+
+  await page.click('#side-tabs [data-tab=chapters]');
+  assert.deepEqual(await page.locator('#side-chapters button').evaluateAll((nodes) => nodes.map((node) => [...node.children].map((part) => part.textContent))),
+    [['Első rész', '1'], ['Őszi fejezet', '4'], ['Második rész', '7']]);
+  await page.locator('#side-chapters button', { hasText: 'Őszi' }).click();
+  assert.equal(await page.inputValue('#reader-page'), '4');
+  assert.equal(await page.locator('#side-chapters [aria-current] span').textContent(), 'Őszi fejezet');
+  await shot('21-tartalom');
+
+  // Elrejtve az olvasott hely megmarad, és a következő megnyitáskor sem jelenik meg.
+  await page.click('#reader-side-toggle');
+  assert.equal(await page.isVisible('#reader-side'), false);
+  await page.waitForTimeout(100);
+  assert.equal(await page.inputValue('#reader-page'), '4');
+  await page.reload();
+  await choose('#open', [file]);
+  await page.locator('#reader .leaf canvas').first().waitFor();
+  assert.equal(await page.isVisible('#reader-side'), false);
+  await page.click('#reader-side-toggle');
+  assert.equal(await page.isVisible('#side-pages'), true);
+});
+
 const windowCount = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
 
 test('megtekintő: olvasás, keresés, másolás, nyomtatás, hivatkozás', async () => {

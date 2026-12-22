@@ -175,11 +175,34 @@ body.selecting #toast { bottom: 106px; }
 #reader-bar #reader-fit[aria-pressed=true] { background: var(--tint); color: var(--accent-dark); }
 #reader-page { width: 58px; padding: 6px; text-align: right; appearance: textfield; }
 #reader-page::-webkit-inner-spin-button { display: none; }
+@media (max-width: 1080px) {
+  #reader-bar .big svg, #reader-zoom { display: none; }
+  #reader-bar .group { margin: 0 2px; }
+  #reader-bar .big { padding-inline: 16px; }
+}
 #reader-count { white-space: nowrap; }
 #reader-zoom { min-width: 48px; text-align: center; }
 #reader { flex: 1; min-width: 0; min-height: 0; position: relative; display: flex; flex-direction: column; }
 #form-hint { margin: 0; padding: 8px 20px; background: #e3ecfa; color: #1f3f73; font-size: 15px; }
-#reader-scroll { flex: 1; overflow: auto; position: relative; padding: 16px 24px; background: #dedbd2; outline: none; }
+#reader-side-toggle[aria-pressed=true] { background: var(--tint); color: var(--accent-dark); }
+#reader-body { flex: 1; min-height: 0; display: flex; }
+#reader-side { flex: none; width: 168px; display: flex; flex-direction: column; background: var(--panel); border-right: 1px solid var(--line); }
+#reader-side.wide { width: 280px; }
+#side-tabs { display: flex; gap: 4px; padding: 8px; border-bottom: 1px solid var(--line); }
+#side-tabs button { flex: 1; padding: 6px 4px; font-size: 14px; }
+#side-tabs button[aria-pressed=true] { background: var(--tint); color: var(--accent-dark); font-weight: 600; }
+#side-pages, #side-chapters { flex: 1; min-height: 0; overflow: auto; position: relative; padding: 8px; }
+#side-pages button { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 12px 4px; }
+#side-pages .mini { position: relative; overflow: hidden; background: #fff; box-shadow: 0 0 0 1px #0002, 0 1px 4px #0003; }
+#side-pages .mini img { position: absolute; left: 50%; top: 50%; }
+#side-pages .mini svg { position: absolute; inset: 0; width: 100%; height: 100%; stroke: none; stroke-width: 0; }
+#side-pages button:hover, #side-chapters button:hover { background: var(--desk); }
+#side-pages [aria-current], #side-pages [aria-current]:hover, #side-chapters [aria-current], #side-chapters [aria-current]:hover { background: var(--tint); }
+#side-pages [aria-current] .mini { box-shadow: 0 0 0 3px var(--accent); }
+#side-pages small, #side-chapters small { color: var(--soft); font-size: 13px; font-variant-numeric: tabular-nums; }
+#side-chapters button { width: 100%; display: flex; gap: 8px; justify-content: space-between; align-items: baseline; padding: 7px 10px; text-align: left; font-size: 14px; }
+#side-chapters span { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+#reader-scroll { flex: 1; min-width: 0; overflow: auto; position: relative; padding: 16px 24px; background: #dedbd2; outline: none; }
 .leaf { position: relative; margin: 0 auto 16px; background: #fff; box-shadow: 0 1px 3px #0003, 0 4px 14px #0000001a; overflow: hidden; }
 .leaf > canvas, .leaf > svg { position: absolute; inset: 0; width: 100%; height: 100%; stroke: none; stroke-width: 0; pointer-events: none; }
 .leaf > a { position: absolute; z-index: 2; }

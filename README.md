@@ -44,7 +44,7 @@ Az 1.0-t és az 1.1-et még kézzel kell lecserélni: töltsd le és telepítsd 
 
 ## Mit tud?
 
-- **Olvasás:** egy PDF megnyitásakor egyszerű megtekintő jelenik meg: görgetés, nagyítás, keresés (ékezetek nélkül is), szöveg másolása, nyomtatás. A **Szerkesztés** gombbal érhető el minden más eszköz.
+- **Olvasás:** egy PDF megnyitásakor egyszerű megtekintő jelenik meg: görgetés, nagyítás, keresés (ékezetek nélkül is), szöveg másolása, nyomtatás. Oldalt a lapok kis képei (és ha van, a tartalomjegyzék) segítenek gyorsan odaugrani; az **Oldalsáv** gomb elrejti. A **Szerkesztés** gombbal érhető el minden más eszköz.
 - **Űrlapkitöltés:** a kitölthető PDF-ek mezőibe a megtekintőben írhatsz, a négyzeteket kattintással pipálhatod ki. A kitöltött mezők később is átírhatók.
 - **Egyesítés:** húzz be több PDF-et vagy képet (JPG, PNG), a lapok egymás után jelennek meg.
 - **Átrendezés:** fogd meg a lapot, és húzd a helyére. Több kijelölt lap egyszerre is mozgatható.

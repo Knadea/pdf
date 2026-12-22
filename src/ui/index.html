@@ -36,6 +36,7 @@
     <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6c-2-1.500-5-2-8-2v14c3 0 6 .5 8 2 2-1.500 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14"/></symbol>
     <symbol id="i-open" viewBox="0 0 24 24"><path d="M3 19V5h6l2 3h9v3M3 19l3-8h16l-3 8z"/></symbol>
     <symbol id="i-print" viewBox="0 0 24 24"><path d="M7 8V3h10v5M7 17H4V8h16v9h-3M7 14h10v7H7z"/></symbol>
+    <symbol id="i-side" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM9.500 5v14"/></symbol>
     <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 4v16M20 4v16M7 12h10M10 9l-3 3 3 3M14 9l3 3-3 3"/></symbol>
     <symbol id="i-stamp" viewBox="0 0 24 24"><path d="M5 3h14v18H5zM9 17.500h6M8 12l8-5"/></symbol>
     <symbol id="i-photo" viewBox="0 0 24 24"><path d="M7 3v14h14M3 7h14v14"/></symbol>
@@ -51,6 +52,7 @@
 
 <header id="reader-bar" hidden>
   <button id="reader-open" class="tool small"><svg><use href="#i-open"/></svg>Megnyitás</button>
+  <button id="reader-side-toggle" class="tool small" aria-pressed="true"><svg><use href="#i-side"/></svg>Oldalsáv</button>
   <button id="reader-find" class="tool small"><svg><use href="#i-zoom"/></svg>Keresés</button>
   <button id="reader-print" class="tool small"><svg><use href="#i-print"/></svg>Nyomtatás</button>
   <span class="gap"></span>
@@ -108,7 +110,14 @@
       <button id="reader-search-close" aria-label="Keresés bezárása"><svg><use href="#i-close"/></svg></button>
     </div>
     <p id="form-hint" role="status" hidden>Kitölthető űrlap: kattintson a kékkel jelölt mezőkbe, a végén pedig a Mentés gombra.</p>
-    <div id="reader-scroll" tabindex="-1"></div>
+    <div id="reader-body">
+      <nav id="reader-side" aria-label="Oldalsáv" hidden>
+        <div id="side-tabs" hidden><button data-tab="pages">Lapok</button><button data-tab="chapters">Tartalom</button></div>
+        <div id="side-pages"></div>
+        <div id="side-chapters" hidden></div>
+      </nav>
+      <div id="reader-scroll" tabindex="-1"></div>
+    </div>
   </section>
 
   <section id="work" hidden>
