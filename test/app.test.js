@@ -246,6 +246,8 @@ test('fénykép hozzáadása, tömörítés és magyar szövegfelismerés', asyn
 });
 
 test('szöveg, rajz, kiemelés a lapon, elforgatva is a helyén', async () => {
+  // Keskeny ablakban az eszközváltás átméretezi a lapot: a beírt szöveg ekkor sem veszhet el.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1000, 800));
   await choose('#open', [await makePdf('T', 2, { field: true })]);
   await waitPages(2);
   await page.click('#edit');
@@ -277,7 +279,7 @@ test('szöveg, rajz, kiemelés a lapon, elforgatva is a helyén', async () => {
   await page.waitForFunction(() => { const b = document.querySelector('#view-sheet').getBoundingClientRect(); return b.width > b.height; });
   await page.click('[data-tool=text]');
   await page.mouse.click(...await at(0.25, 0.5));
-  await page.keyboard.type('forgatott');
+  await page.keyboard.type('forgatott', { delay: 40 }); // közben az eszköztár miatt újrarajzolódhat a lap
   await page.click('#view-close');
   await page.waitForFunction(() => document.querySelectorAll('#grid .paper svg').length === 2);
 

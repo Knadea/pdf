@@ -181,7 +181,11 @@ export function createEditor({ pages, setMarks, rotate, remove, undo, canUndo, r
     if (mine !== run) return;
     sheet.style.width = `${view.width * scale}px`;
     sheet.style.height = `${view.height * scale}px`;
-    sheet.replaceChildren(canvas);
+    // Csak a lap képe cserélődik: a közben megkezdett szövegdoboz megmarad, a fókusszal együtt.
+    const old = sheet.querySelector('canvas');
+    if (old) old.replaceWith(canvas);
+    else sheet.prepend(canvas);
+    if (writing) styleArea();
     drawMarks();
     if (shown !== id) { box.scrollTop = 0; shown = id; }
   }
