@@ -62,7 +62,7 @@ await waitFor('telepítés', () => existsSync(exe) && installed()?.startsWith(ol
 await stop();
 
 // 1. Internet nélkül is elindul, szó nélkül.
-const offline = await launch('http://127.0.0.1:9/');
+const offline = await launch('http://127.0.0.1:59999/');
 await sleep(3000);
 assert.equal(await offline.page.isVisible('#update'), false);
 assert.equal(await offline.page.isVisible('#toast'), false);
