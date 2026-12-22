@@ -98,7 +98,7 @@ export function createReader({ pages, openLink, setField, typing, onForm }) {
   /** Kitölthető mezők a lap képe fölött; a beírt szöveget a lap képe mutatja, gépelés közben a mező. */
   async function drawFields(view, gone) {
     const { page } = view;
-    if (page.marks?.length) return; // a jelölt lapon mentéskor a mezők a lapba égnek
+    if (page.marks?.some((mark) => !mark.stamp)) return; // a jelölt lapon mentéskor a mezők a lapba égnek
     const fields = (await annotationsOf(page)).filter(kindOf);
     if (!fields.length || gone()) return;
     const viewport = await viewportOf(page, page.rotation, 1);

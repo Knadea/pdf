@@ -152,7 +152,7 @@ export async function drawMarks(pages, locate, embedded = {}) {
           const text = printable(line, known, '?');
           if (!text) return;
           const y = -mark.size * (baseline(mark.family) + i * LINE);
-          sheet.drawText(text, { x: 0, y, size: mark.size, font, color: ink });
+          sheet.drawText(text, { x: 0, y, size: mark.size, font, color: ink, opacity: mark.opacity });
           if (mark.underline) {
             sheet.drawRectangle({
               x: 0, y: y - mark.size * UNDERLINE.drop, height: mark.size * UNDERLINE.thickness,

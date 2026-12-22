@@ -1,9 +1,10 @@
 // Háttérszál: egy feladat, utána a szálat leállítjuk, így a memória azonnal felszabadul.
-import { assemble, createQpdf, decrypt, extract, overlay, pick, shrinkStructure } from './qpdf.js';
+import { assemble, createQpdf, decrypt, encrypt, extract, overlay, pick, shrinkStructure } from './qpdf.js';
 import { compressImages, squeezeImages } from './compress.js';
 import { createPdfium, removeText } from './edit.js';
 import { drawFields } from './forms.js';
 import { imageToPdf } from './images.js';
+import { findPaper, straighten } from './photo.js';
 import { fontFile } from '../fonts.js';
 import { drawMarks, rasterDocument, withoutTrimBoxes } from './marks.js';
 
@@ -43,7 +44,7 @@ async function prepare(qpdf, files, pages) {
 }
 
 /** compress: "medium", "small", vagy a legnagyobb megengedett méret bájtban. */
-async function build({ files, pages, compress, ranges, fonts }) {
+async function build({ files, pages, compress, ranges, fonts, password }) {
   progress('Oldalak összeállítása…', 0);
   const qpdf = await createQpdf(() => local('qpdf.wasm'));
   const loaded = [];
@@ -108,17 +109,26 @@ async function build({ files, pages, compress, ranges, fonts }) {
       await finish();
     }
   }
-  if (!ranges) return [qpdf.read('/built.pdf')];
+  const sealed = (bytes) => (password ? encrypt(qpdf, bytes, password) : bytes);
+  if (!ranges) return [sealed(qpdf.read('/built.pdf'))];
   return ranges.map(([from, to], i) => {
     progress('Szétszedés…', i / ranges.length);
-    return extract(qpdf, from, to);
+    return sealed(extract(qpdf, from, to));
   });
 }
 
+const jobs = {
+  build,
+  image: async ({ blob }) => [await imageToPdf(blob)],
+  paper: ({ blob }) => findPaper(blob),
+  straighten: ({ blob, corners, look, edge }) => straighten(blob, corners, look, edge),
+};
+
 self.onmessage = async ({ data: { type, job } }) => {
   try {
-    const result = type === 'image' ? [await imageToPdf(job.blob)] : await build(job);
-    self.postMessage({ type: 'done', result }, result.map((bytes) => bytes.buffer));
+    const result = await jobs[type](job);
+    const files = Array.isArray(result) ? result.filter((item) => item instanceof Uint8Array) : [];
+    self.postMessage({ type: 'done', result }, files.map((bytes) => bytes.buffer));
   } catch (error) {
     self.postMessage({ type: 'error', message: String(error?.message ?? error) });
   }

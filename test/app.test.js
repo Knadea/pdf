@@ -731,6 +731,126 @@ test('űrlap kitöltése olvasás közben, a mezők a mentett fájlban is megmar
   assert.equal(await field('elfogad').isChecked(), true);
 });
 
+test('lefotózott papír kiegyenesítése és kivilágosítása', async () => {
+  // Sötét asztalon fekvő, trapézzá torzult, árnyékos lap.
+  const photo = await page.evaluate(async () => {
+    const sheet = new OffscreenCanvas(1240, 1754);
+    const ink = sheet.getContext('2d');
+    ink.fillStyle = '#fff';
+    ink.fillRect(0, 0, 1240, 1754);
+    ink.fillStyle = '#1a1a40';
+    ink.font = '64px Arial, sans-serif';
+    for (let i = 0; i < 14; i++) ink.fillText(`${i + 1}. sor a papíron, őszi levél`, 130, 200 + i * 105);
+    const table = new OffscreenCanvas(1800, 2400);
+    const paint = table.getContext('2d');
+    paint.fillStyle = '#4a3526';
+    paint.fillRect(0, 0, 1800, 2400);
+    for (let i = 0; i < 1900; i++) {
+      const t = i / 1900;
+      const [left, right] = [330 - 150 * t, 1450 + 190 * t];
+      paint.drawImage(sheet, 0, t * 1754, 1240, 1754 / 1900, left, 230 + i, right - left, 1.6);
+    }
+    const shade = paint.createLinearGradient(0, 0, 1800, 2400);
+    shade.addColorStop(0, 'rgba(60,45,10,.1)');
+    shade.addColorStop(1, 'rgba(40,30,20,.45)');
+    paint.fillStyle = shade;
+    paint.fillRect(0, 0, 1800, 2400);
+    return new Uint8Array(await (await table.convertToBlob({ type: 'image/jpeg', quality: 0.92 })).arrayBuffer()).toBase64();
+  });
+  const file = path.join(dir, 'foto.jpg');
+  await writeFile(file, Buffer.from(photo, 'base64'));
+  await choose('#open', [file]);
+  await page.locator('#photo-dialog[open][aria-busy=false]').waitFor();
+  const corners = await page.locator('#photo-stage button').evaluateAll((list) => list.map((node) => [parseFloat(node.style.left) * 18, parseFloat(node.style.top) * 24]));
+  const wanted = [[330, 230], [1450, 230], [1640, 2130], [180, 2130]];
+  corners.forEach(([x, y], i) => assert.ok(Math.hypot(x - wanted[i][0], y - wanted[i][1]) < 30, `sarok ${i}: ${corners}`));
+  await shot('15-foto');
+  await page.click('#photo-dialog button[value=ok]');
+  await waitPages(1);
+  await page.locator('#grid img').waitFor();
+  const lit = await page.evaluate(async () => {
+    const image = document.querySelector('#grid img');
+    const paint = new OffscreenCanvas(image.naturalWidth, image.naturalHeight).getContext('2d');
+    paint.drawImage(image, 0, 0);
+    return [[0.02, 0.02], [0.98, 0.02], [0.98, 0.98], [0.02, 0.98], [0.5, 0.95]].map(([x, y]) => (
+      Math.min(...paint.getImageData(Math.floor(image.naturalWidth * x), Math.floor(image.naturalHeight * y), 1, 1).data.slice(0, 3))));
+  });
+  assert.ok(lit.every((value) => value > 235), `fehér: ${lit}`);
+  assert.match(await recognize(), /1 beszkennelt oldalon \d+ szót ismertem fel/);
+  const text = await texts(await saveAs('foto.pdf'));
+  assert.ok((text.match(/papíron/g) ?? []).length >= 12, text);
+  // Később is igazítható, és visszavonható.
+  await cell(1).hover();
+  await cell(1).locator('[data-quick=photo]').click();
+  await page.locator('#photo-dialog[open][aria-busy=false]').waitFor();
+  await page.click('#photo-dialog input[value=fekete]');
+  await page.click('#photo-dialog button[value=cancel]');
+  // Ahol nincs papír, ott nem kérdez.
+  await page.reload();
+  await page.locator('#home').waitFor();
+  const plain = await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(900, 600);
+    const paint = canvas.getContext('2d');
+    const sky = paint.createLinearGradient(0, 0, 0, 600);
+    sky.addColorStop(0, '#3f74c9'); sky.addColorStop(1, '#2f6a2f');
+    paint.fillStyle = sky;
+    paint.fillRect(0, 0, 900, 600);
+    return new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer()).toBase64();
+  });
+  await writeFile(path.join(dir, 'taj.png'), Buffer.from(plain, 'base64'));
+  await choose('#open', [path.join(dir, 'taj.png')]);
+  await waitPages(1);
+});
+
+test('oldalszám, vízjel és jelszó', async () => {
+  await choose('#open', [await makePdf('N', 3)]);
+  await waitPages(3);
+  await cell(3).hover();
+  await cell(3).locator('[data-quick=rotate]').click();
+  await page.click('#stamp');
+  await page.selectOption('#number-format', 'n/N');
+  await page.selectOption('#number-place', 'bottom-right');
+  await page.fill('#watermark-text', 'BIZALMAS ŐRZÉS');
+  await shot('16-oldalszam');
+  await page.click('#stamp-dialog button[value=ok]');
+  await page.waitForFunction(() => document.querySelectorAll('#grid .paper svg').length === 3);
+  await shot('17-vizjel');
+  const file = await saveAs('szamozott.pdf');
+  if (shots) await writeFile(path.join(shots, 'szamozott.pdf'), await readFile(file));
+  const before = await readPages(file);
+  before.forEach(({ text }, i) => { assert.match(text, new RegExp(`${i + 1} / 3`)); assert.match(text, /BIZALMAS ŐRZÉS/); });
+  const number = before[0].items.find(({ str }) => str.includes('1 / 3')).transform;
+  assert.ok(number[4] > 520 && number[4] < 570 && number[5] < 45 && number[5] > 15, `hely: ${number}`);
+
+  // Törlés után a számok követik a sorrendet, a fájl csak jelszóval nyílik.
+  await cell(1).hover();
+  await cell(1).locator('[data-quick=delete]').click();
+  await waitPages(2);
+  await page.click('#save');
+  await page.check('#lock-on');
+  assert.equal(await page.isDisabled('#save-dialog button[value=ok]'), true);
+  await page.fill('#lock-password', 'Őrült jó jelszó');
+  await shot('18-jelszo');
+  const locked = path.join(dir, 'zarolt.pdf');
+  await answerDialogs(locked);
+  await page.click('#save-dialog button[value=ok]');
+  await page.locator('#toast', { hasText: 'Elmentve' }).waitFor({ timeout: 60000 });
+  const data = new Uint8Array(await readFile(locked));
+  await assert.rejects(getDocument({ data: data.slice(), verbosity: 0 }).promise, /password/i);
+  const opened = await getDocument({ data, password: 'Őrült jó jelszó', verbosity: 0 }).promise;
+  const words = (await (await opened.getPage(1)).getTextContent()).items.map(({ str }) => str).join(' ');
+  assert.match(words, /N2/);
+  assert.match(words, /1 \/ 2/);
+
+  // Üresre állítva mindkettő eltűnik.
+  await page.locator('#toast button', { hasText: 'Rendben' }).click();
+  await page.click('#stamp');
+  await page.uncheck('#number-on');
+  await page.uncheck('#watermark-on');
+  await page.click('#stamp-dialog button[value=ok]');
+  assert.equal((await texts(await saveAs('tiszta.pdf'))).trim(), 'N2 N3');
+});
+
 test('licencek a programban', async () => {
   await page.click('#about');
   const text = page.locator('#licenses');

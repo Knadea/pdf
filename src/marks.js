@@ -1,6 +1,7 @@
 // Az oldalra tett jelölések közös geometriája (felület és PDF-írás is ezt használja).
 // Minden koordináta pontban értendő, a felhasználói forgatás előtti lapon, a bal felső saroktól lefelé.
 //   text: {x, y, size, color, text, angle, family, bold, italic, underline} – x, y a szövegdoboz sarka
+//         stamp: oldalszám vagy vízjel beállítása (ui/stamps.js); opacity: átlátszóság, ha nem teljes
 //   átírt sor: még {replaces, links, runs, images, bars} – itt x, y az első alapvonal kezdőpontja
 //         replaces: az eredeti sor {x, y, w, h, color, rect, vertical, scan, line, text, base, chars, words, patch?, ops?}
 //         links: a szöveg betűi hányadik eredeti betűk (-1: új); runs, images, bars: kész rajz (compose.js)
@@ -70,7 +71,7 @@ function shape(mark) {
   const lines = mark.text.split('\n').map((line, i) => (
     `<text xml:space="preserve" x="0" y="${mark.size * (baseline(mark.family) + i * LINE)}">${escape(line)}</text>`)).join('');
   return `<g class="letters" transform="translate(${x} ${y}) rotate(${-mark.angle})" font-family="Lap-${mark.family}" font-size="${mark.size}" ${
-    mark.bold ? 'font-weight="700"' : ''} ${mark.italic ? 'font-style="italic"' : ''} ${mark.underline ? 'text-decoration="underline"' : ''} fill="${color}">${lines}</g>`;
+    mark.bold ? 'font-weight="700"' : ''} ${mark.italic ? 'font-style="italic"' : ''} ${mark.underline ? 'text-decoration="underline"' : ''} ${mark.opacity ? `fill-opacity="${mark.opacity}"` : ''} fill="${color}">${lines}</g>`;
 }
 
 /** A kitakarás mindig alul van: rá lehet írni, és a mentett fájlban is így lesz. */

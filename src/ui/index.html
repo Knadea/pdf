@@ -37,6 +37,8 @@
     <symbol id="i-open" viewBox="0 0 24 24"><path d="M3 19V5h6l2 3h9v3M3 19l3-8h16l-3 8z"/></symbol>
     <symbol id="i-print" viewBox="0 0 24 24"><path d="M7 8V3h10v5M7 17H4V8h16v9h-3M7 14h10v7H7z"/></symbol>
     <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 4v16M20 4v16M7 12h10M10 9l-3 3 3 3M14 9l3 3-3 3"/></symbol>
+    <symbol id="i-stamp" viewBox="0 0 24 24"><path d="M5 3h14v18H5zM9 17.500h6M8 12l8-5"/></symbol>
+    <symbol id="i-photo" viewBox="0 0 24 24"><path d="M7 3v14h14M3 7h14v14"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
   </defs>
 </svg>
@@ -75,6 +77,7 @@
   <button id="split" class="tool"><svg><use href="#i-split"/></svg>Szétszedés</button>
   <button id="compress" class="tool"><svg><use href="#i-shrink"/></svg>Tömörítés</button>
   <button id="ocr" class="tool"><svg><use href="#i-text"/></svg>Szövegfelismerés</button>
+  <button id="stamp" class="tool"><svg><use href="#i-stamp"/></svg>Oldalszám, vízjel</button>
   <span class="gap"></span>
   <button id="undo" class="tool small" title="Visszavonás"><svg><use href="#i-undo"/></svg>Visszavonás</button>
   <button id="redo" class="tool small" title="Visszavont lépés újra"><svg><use href="#i-redo"/></svg>Újra</button>
@@ -146,7 +149,55 @@
         <select id="limit-unit" aria-label="Mértékegység"><option value="1024">KB</option><option value="1048576" selected>MB</option></select></b>
         <span id="limit-note" role="status"></span></span></label>
     </fieldset>
+    <div id="lock">
+      <label><input type="checkbox" id="lock-on"><span>Védelem jelszóval</span></label>
+      <span id="lock-more" hidden><input type="text" id="lock-password" placeholder="Jelszó" aria-label="Jelszó" maxlength="100" autocomplete="off" spellcheck="false">
+        <small>Jegyezze meg: jelszó nélkül senki, ön sem tudja majd megnyitni a mentett fájlt.</small></span>
+      <small id="lock-gone" hidden>A megnyitott fájl jelszavas volt. A mentett új fájl jelszó nélkül nyílik, ha itt nem ad meg újat.</small>
+    </div>
     <menu><button value="cancel" class="secondary">Mégse</button><button value="ok" class="primary">Tovább a mentéshez</button></menu>
+  </form>
+</dialog>
+
+<dialog id="stamp-dialog">
+  <form method="dialog">
+    <h2>Oldalszám és vízjel</h2>
+    <fieldset>
+      <label><input type="checkbox" id="number-on"><span><b>Oldalszám minden lapra</b></span></label>
+      <div class="options">
+        <label>Hol legyen? <select id="number-place"><option value="bottom-center">Alul középen</option><option value="bottom-right">Alul jobbra</option><option value="bottom-left">Alul balra</option>
+          <option value="top-center">Felül középen</option><option value="top-right">Felül jobbra</option><option value="top-left">Felül balra</option></select></label>
+        <label>Így nézzen ki: <select id="number-format"><option value="n">1</option><option value="oldal">1. oldal</option><option value="n/N">1 / 12</option></select></label>
+        <label>Az első szám: <input type="number" id="number-start" min="0" max="99999" value="1"></label>
+        <label><input type="checkbox" id="number-skip"> Az első lapra ne kerüljön</label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <label><input type="checkbox" id="watermark-on"><span><b>Vízjel minden lapra</b>Halvány, átlós felirat a lap közepén.</span></label>
+      <div class="options"><label>Felirat: <input type="text" id="watermark-text" list="watermark-ideas" maxlength="40" value="MÁSOLAT" autocomplete="off" spellcheck="false"></label>
+        <datalist id="watermark-ideas"><option>MÁSOLAT</option><option>MINTA</option><option>TERVEZET</option><option>BIZALMAS</option></datalist></div>
+    </fieldset>
+    <menu><button value="cancel" class="secondary">Mégse</button><button value="ok" class="primary">Rendben</button></menu>
+  </form>
+</dialog>
+
+<dialog id="photo-dialog">
+  <form method="dialog">
+    <h2></h2>
+    <p id="photo-help"></p>
+    <div id="photo-views">
+      <div><div id="photo-stage"><img id="photo-image" alt="Az eredeti fotó">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none"><polygon/></svg>
+        <button type="button" aria-label="Bal felső sarok"></button><button type="button" aria-label="Jobb felső sarok"></button>
+        <button type="button" aria-label="Jobb alsó sarok"></button><button type="button" aria-label="Bal alsó sarok"></button></div></div>
+      <div><img id="photo-result" alt="Az igazított lap"></div>
+    </div>
+    <div id="photo-look" role="radiogroup" aria-label="Színek">
+      <label><input type="radio" name="look" value="szines" checked> Kivilágosítva, színesen</label>
+      <label><input type="radio" name="look" value="fekete"> Fekete-fehér</label>
+      <label><input type="radio" name="look" value="eredeti"> Eredeti színek</label>
+    </div>
+    <menu><button value="cancel" class="secondary">Marad az eredeti fotó</button><button value="ok" class="primary">Kész</button></menu>
   </form>
 </dialog>
 

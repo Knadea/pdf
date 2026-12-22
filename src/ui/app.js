@@ -5,6 +5,8 @@ import { FACES, faceFile } from '../fonts.js';
 import { embedded } from './glyphs.js';
 import { createEditor } from './editor.js';
 import { createReader } from './reader.js';
+import { adjustPhoto, findPaper } from './photo.js';
+import { ready, restamped, stampOf, stamped } from './stamps.js';
 import { fieldsOf, filled, withValue } from './forms.js';
 import { runJob } from './jobs.js';
 import { recognize } from './ocr.js';
@@ -26,7 +28,8 @@ let reading = false; // megtekintő (true) vagy a lapok és eszközök nézete
 const makePage = (file, number) => ({ id: nextId++, file, number, rotation: 0 });
 const allPagesOf = (file) => Array.from({ length: sources[file].count }, (_, i) => makePage(file, i + 1));
 
-function commit(next, nextSelected = selected) {
+function commit(list, nextSelected = selected) {
+  const next = restamped(list); // az oldalszámok kövessék a sorrendet
   past.push(pages);
   if (past.length > 200) past.shift();
   future.length = 0;
@@ -121,6 +124,7 @@ function makeCell(page) {
     <div class="quick">
       <button data-quick="view" title="Megnézés nagyban" aria-label="Megnézés nagyban">${icon('zoom')}</button>
       <button data-quick="rotate" title="Forgatás" aria-label="Forgatás">${icon('rotate')}</button>
+      ${sources[page.file].photo ? `<button data-quick="photo" title="Fotó igazítása" aria-label="Fotó igazítása">${icon('photo')}</button>` : ''}
       <button data-quick="delete" title="Törlés" aria-label="Törlés" class="danger">${icon('trash')}</button>
     </div><div class="label"></div>`;
   return cell;
@@ -196,7 +200,7 @@ function render() {
   $('#summary').textContent = `${pages.length} oldal`;
   $('#undo').disabled = !past.length;
   $('#redo').disabled = !future.length;
-  for (const id of ['read', 'split', 'compress', 'ocr', 'edit', 'save']) $(`#${id}`).disabled = !any;
+  for (const id of ['read', 'stamp', 'split', 'compress', 'ocr', 'edit', 'save']) $(`#${id}`).disabled = !any;
   renderSelection();
 }
 
@@ -330,7 +334,7 @@ async function insertFiles(files, position = pages.length) {
   // Egyetlen PDF olvasásra nyílik; a több fájl, a kép és a hozzáadás a lapok nézetébe kerül.
   const toRead = !pages.length && files.length === 1 && !isImage(files[0]);
   const following = pages[position]?.id;
-  const added = (await load(files)).flatMap(allPagesOf);
+  const added = (await straightenAll(await load(files))).flatMap(allPagesOf);
   if (!added.length) return;
   const found = pages.findIndex((page) => page.id === following);
   const at = found < 0 ? pages.length : found;
@@ -346,6 +350,32 @@ async function insertFiles(files, position = pages.length) {
   reading = false;
   commit(next);
   if (past.length > 1) cells.get(added[0].id).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+/** Az igazított fotó új fájlként; az eredetit megőrzi, hogy később is lehessen rajta igazítani. */
+async function straightenedSource(file, corners, title) {
+  const { photo, name } = sources[file];
+  const result = await adjustPhoto(photo, corners, title);
+  if (!result) return null;
+  return (await addSource(Object.assign(new File([result], name, { type: 'image/jpeg' }), { photo, origin: sources[file].path }), askPassword)).index;
+}
+/** Amelyik képen papír látszik, azt felajánlja kiegyenesítésre. */
+async function straightenAll(files) {
+  const found = [];
+  for (const file of files) if (sources[file].photo) found.push([file, await findPaper(sources[file].photo)]);
+  const papers = new Map(found.filter(([, corners]) => corners));
+  const done = [];
+  let count = 0;
+  for (const file of files) {
+    const title = papers.size > 1 ? `Fotó igazítása (${++count} / ${papers.size})` : 'Fotó igazítása';
+    done.push(papers.has(file) ? await straightenedSource(file, papers.get(file), title) ?? file : file);
+  }
+  return done;
+}
+async function adjustPage(id) {
+  const { file } = pages.find((page) => page.id === id);
+  const next = await straightenedSource(file, await findPaper(sources[file].photo));
+  if (next !== null) commit(pages.map((page) => (page.id === id ? { ...makePage(next, 1), rotation: page.rotation } : page)));
 }
 
 async function replaceSelected() {
@@ -480,7 +510,7 @@ async function describe(page) {
     const replaced = covers(marks);
     result.covers = replaced.filter((area) => area.scan);
     result.removals = replaced.filter((area) => area.rect);
-    result.flatten = marks.length > 0 && await hasWidgets(page);
+    result.flatten = marks.some((mark) => !mark.stamp) && await hasWidgets(page);
   }
   // A felismert szöveg csak ott kell, ahol a lapon tényleg kép van; a kitakart és átírt szavak nélkül.
   if (ocr && (boxes.length || await isScan(page))) {
@@ -493,7 +523,7 @@ async function describe(page) {
 }
 
 /** A teljes feldolgozás: összeállítás, szövegek, tömörítés, szétszedés. */
-async function produce(list, { compress, ranges }, signal, show) {
+async function produce(list, { compress, ranges, password }, signal, show) {
   const used = new Set(list.map((page) => page.file));
   const files = [];
   for (const [i, source] of sources.entries()) {
@@ -510,7 +540,7 @@ async function produce(list, { compress, ranges }, signal, show) {
   // Az átírt sorokhoz a fájlok saját betűtípusai is kellenek.
   const names = new Set(ready.flatMap(({ marks = [] }) => marks.flatMap(({ runs = [] }) => runs.flatMap(({ font }) => font ?? []))));
   const fonts = Object.fromEntries([...names].map((name) => [name, embedded.get(name).data]));
-  const job = runJob('build', { files, compress, ranges, pages: ready, fonts }, show);
+  const job = runJob('build', { files, compress, ranges, pages: ready, fonts, password }, show);
   signal.addEventListener('abort', job.cancel, { once: true });
   return job.result;
 }
@@ -567,7 +597,9 @@ function previewLimit() {
   const bad = custom && readLimit(original) === null;
   $('#limit-note').textContent = `${bad ? 'Ennél kisebbet adjon meg! ' : ''}Most ${formatSize(original)}.`;
   $('#limit-note').classList.toggle('bad', bad);
-  $('#save-dialog button[value=ok]').disabled = bad;
+  const lock = $('#lock-on').checked;
+  $('#lock-more').hidden = !lock;
+  $('#save-dialog button[value=ok]').disabled = bad || (lock && !$('#lock-password').value);
 }
 
 async function save(title, list, { level = '', separate = false } = {}) {
@@ -578,8 +610,12 @@ async function save(title, list, { level = '', separate = false } = {}) {
   const [unit, digits] = dialog.original > 1.5 * 1048576 ? [1048576, 1] : [1024, 0];
   $('#limit-unit').value = unit;
   $('#limit').value = Math.min(10 * 1048576 / unit, dialog.original / 2 / unit).toFixed(digits).replace('.', ',');
+  $('#lock-on').checked = false;
+  $('#lock-password').value = '';
+  $('#lock-gone').hidden = !list.some((page) => sources[page.file].password);
   previewLimit();
   if (!await ask(dialog)) return;
+  const password = $('#lock-on').checked ? $('#lock-password').value : '';
   const chosen = dialog.querySelector('input[name=level]:checked').value;
   const compress = chosen === 'custom' ? readLimit(dialog.original) : chosen;
 
@@ -588,7 +624,7 @@ async function save(title, list, { level = '', separate = false } = {}) {
   await guarded(async () => {
     const snapshot = pages;
     // Kiemelt lapoknál külön rész készül, így nem marad benne az egész könyv tartalomjegyzéke.
-    const options = { compress, ranges: separate ? [[1, list.length]] : undefined };
+    const options = { compress, password, ranges: separate ? [[1, list.length]] : undefined };
     const [bytes] = await withProgress((signal, show) => produce(list, options, signal, show));
     if (chosen === 'custom' && bytes.length > compress) {
       $('#limit-text').textContent = `A fájl legfeljebb ${formatSize(bytes.length)} méretűre csökkenthető úgy, hogy olvasható maradjon. Elmenti ezt?`;
@@ -625,6 +661,37 @@ function previewSplit() {
     ok.disabled = true;
   }
 }
+// ---------------------------------------------------------------- oldalszám és vízjel
+function previewStamps() {
+  for (const kind of ['number', 'watermark']) $(`#${kind}-on`).closest('fieldset').querySelector('.options').classList.toggle('off', !$(`#${kind}-on`).checked);
+  const [number, watermark] = [$('#number-on').checked, $('#watermark-on').checked];
+  $('#stamp-dialog button[value=ok]').disabled = (!number && !watermark && !$('#stamp-dialog').dataset.had) || (watermark && !$('#watermark-text').value.trim());
+}
+async function stampPages() {
+  const [number, watermark] = [stampOf(pages, 'number'), stampOf(pages, 'watermark')];
+  $('#stamp-dialog').dataset.had = number || watermark ? '1' : ''; // ilyenkor a kikapcsolás is érvényes választás
+  $('#number-on').checked = Boolean(number);
+  $('#watermark-on').checked = Boolean(watermark);
+  if (number) {
+    $('#number-place').value = number.place;
+    $('#number-format').value = number.format;
+    $('#number-start').value = number.start;
+    $('#number-skip').checked = number.skipFirst;
+  }
+  if (watermark) $('#watermark-text').value = watermark.text;
+  previewStamps();
+  if (!await ask($('#stamp-dialog'))) return;
+  const wanted = {
+    number: $('#number-on').checked && {
+      place: $('#number-place').value, format: $('#number-format').value, start: Math.max(0, Math.round(Number($('#number-start').value)) || 0), skipFirst: $('#number-skip').checked,
+    },
+    watermark: $('#watermark-on').checked && { text: $('#watermark-text').value.trim() },
+  };
+  await ready();
+  const sizes = await Promise.all(pages.map(pageSize));
+  commit(stamped(pages, sizes, wanted, () => `b${nextId++}`));
+}
+
 async function split() {
   previewSplit();
   if (!await ask($('#split-dialog'))) return;
@@ -780,6 +847,9 @@ $('#zoom').oninput = () => {
   document.documentElement.style.setProperty('--cell', `${$('#zoom').value}px`);
   for (const cell of cells.values()) fitThumb(cell);
 };
+$('#stamp').onclick = stampPages;
+$('#stamp-dialog').addEventListener('input', previewStamps);
+for (const kind of ['number', 'watermark']) $(`#${kind}-on`).closest('fieldset').querySelector('.options').addEventListener('input', () => { $(`#${kind}-on`).checked = true; previewStamps(); });
 $('#save-dialog').addEventListener('input', previewLimit);
 $('#limit').onfocus = $('#limit-unit').onfocus = () => { $('#save-dialog input[value=custom]').checked = true; previewLimit(); };
 $('#split-dialog').addEventListener('input', previewSplit);
@@ -806,6 +876,7 @@ grid.onclick = (event) => {
   const quick = event.target.closest('[data-quick]')?.dataset.quick;
   if (quick === 'view') editor.open(id);
   else if (quick === 'rotate') rotate(new Set([id]));
+  else if (quick === 'photo') guarded(() => adjustPage(id));
   else if (quick === 'delete') remove(new Set([id]));
   else toggle(id, event.shiftKey);
 };

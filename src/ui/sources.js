@@ -27,6 +27,7 @@ function hasSignature(bytes) {
 /** @returns {Promise<{index:number, signed:boolean}|null>} null, ha a felhasználó kihagyta a jelszót */
 export async function addSource(file, askPassword) {
   let bytes = new Uint8Array(await file.arrayBuffer());
+  const photo = isImage(file) ? file.photo ?? new Blob([bytes], { type: file.type }) : null; // az eredeti fotó, később is igazítható
   const image = isImage(file);
   if (image) [bytes] = await runJob('image', { blob: new Blob([bytes], { type: file.type }) }).result;
   // Saját másolat kell: az eredeti fájl közben változhat, például ha felülírja a mentés.
@@ -53,7 +54,7 @@ export async function addSource(file, askPassword) {
     throw error;
   }
   sources.push({
-    name: file.name, path: file.origin ?? window.desktop?.pathOf(file) ?? '', blob, password, doc,
+    name: file.name, photo, path: file.origin ?? window.desktop?.pathOf(file) ?? '', blob, password, doc,
     count: doc.numPages, color: COLORS[sources.length % COLORS.length], thumbs: new Map(), texts: new Map(),
   });
   return { index: sources.length - 1, signed };

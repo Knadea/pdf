@@ -92,6 +92,16 @@ export function decrypt(qpdf, file) {
   return bytes;
 }
 
+/** Jelszóval nyitható, 256 bites titkosítású változat. */
+export function encrypt(qpdf, bytes, password) {
+  qpdf.write('/open.pdf', bytes);
+  qpdf.run(['--warning-exit-0', '--encrypt', `--user-password=${password}`, `--owner-password=${password}`, '--bits=256', '--', '/open.pdf', '/locked.pdf']);
+  const locked = qpdf.read('/locked.pdf');
+  qpdf.remove('/open.pdf');
+  qpdf.remove('/locked.pdf');
+  return locked;
+}
+
 /** Egy réteg-PDF oldalainak ráhelyezése a megadott oldalakra. */
 export function overlay(qpdf, layer, numbers) {
   qpdf.write('/layer.pdf', layer);

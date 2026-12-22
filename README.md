@@ -53,9 +53,12 @@ Az 1.0-t és az 1.1-et még kézzel kell lecserélni: töltsd le és telepítsd 
 - **Írás a lapra:** új szöveg, választható betűtípussal, félkövéren, dőlten vagy aláhúzva; kiemelés, szabadkézi rajz vagy aláírás.
 - **Kitakarás:** a letakart rész a mentett fájlból végleg kikerül, nem lehet kimásolni. Az ilyen oldal képként kerül az új fájlba.
 - **Szétszedés:** minden oldal külön fájlba, adott oldalszámonként vagy megadott részekre.
+- **Fotóból szép PDF:** ha lefotózott papírt nyitsz meg, a program megkeresi a lapot, kiegyenesíti, levágja a szélét és kivilágosítja. A sarkokat kézzel is igazíthatod.
+- **Oldalszám és vízjel:** minden lapra egyszerre, több elrendezésben. Átrendezéskor a számok maguktól igazodnak.
+- **Jelszó:** mentéskor jelszót adhatsz a fájlnak. Jelszavas fájlt megnyitva és újra elmentve a jelszó le is vehető.
 - **Tömörítés:** két fokozat, vagy megadhatod, legfeljebb mekkora legyen a fájl (KB vagy MB). Mentés után látszik az új méret.
 - **Szövegfelismerés (OCR):** a beszkennelt oldalak szövege kereshető, másolható és átírható lesz, magyarul és angolul.
-- Jelszóval védett PDF-et is megnyit, ha tudod a jelszót. A mentett új fájl már nem lesz jelszavas.
+- Jelszóval védett PDF-et is megnyit, ha tudod a jelszót.
 
 Az átírás soronként működik: a szöveg nem tördelődik át a következő sorba. Az átírt sor megtartja az eredeti betűtípusát, méretét és színét. Ha a lapon a szöveg csak kép, vagy egy új betű hiányzik a PDF betűtípusából, a hozzá leghasonlóbb beépítettet kapja. Az eredeti aláhúzás a helyén marad, nem mozdul el az átírt szöveggel.
 

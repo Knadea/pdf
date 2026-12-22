@@ -50,7 +50,7 @@ function createWindow(files = []) {
   const last = BrowserWindow.getFocusedWindow()?.getBounds();
   const win = new BrowserWindow({
     ...(last && { x: last.x + 32, y: last.y + 32 }),
-    width: 1280, height: 840, minWidth: 820, minHeight: 560, show: false,
+    width: 1280, height: 840, minWidth: 940, minHeight: 560, show: false,
     title: 'PDF Asztal', backgroundColor: '#f3f1ec',
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, spellcheck: false },
   });
