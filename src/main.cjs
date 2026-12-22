@@ -176,6 +176,9 @@ if (!app.requestSingleInstanceLock()) {
     win.focus();
   });
   app.whenReady().then(() => {
+    // Helyesírás-ellenőrzés nincs, a Chromium enélkül szótárat töltene le a Google-től.
+    session.defaultSession.setSpellCheckerEnabled(false);
+    if (process.platform !== 'darwin') session.defaultSession.setSpellCheckerLanguages([]);
     protocol.handle('app', serve);
     // A felület nem éri el a hálózatot; egyedül a frissítéskereső (updater.cjs) használja, külön munkamenetben.
     session.defaultSession.webRequest.onBeforeRequest(
@@ -183,7 +186,6 @@ if (!app.requestSingleInstanceLock()) {
       (_details, callback) => callback({ cancel: true }),
     );
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-    session.defaultSession.setSpellCheckerEnabled(false); // különben szótárat töltene le
     Menu.setApplicationMenu(buildMenu());
     createWindow();
     win.webContents.once('did-finish-load', () => updater.start((update) => win?.webContents.send('update-ready', update)));
