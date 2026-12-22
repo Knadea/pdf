@@ -721,8 +721,10 @@ const reader = createReader({
   typing: () => window.desktop.report({ dirty: true, empty: false }), // a félbehagyott mező is mentetlen munka
   onForm: () => { $('#form-hint').hidden = false; },
   async setField(file, field, value) {
-    const onForm = new Set([...(await fieldsOf(file)).values()].map(({ page }) => page + 1));
-    const form = await withValue(file, pages.find((page) => page.file === file && page.form)?.form, field, value);
+    const fields = await fieldsOf(file);
+    // Innentől nincs várakozás: két gyors kitöltés közül egyik sem írhatja felül a másikat.
+    const onForm = new Set([...fields.values()].map(({ page }) => page + 1));
+    const form = withValue(fields, pages.find((page) => page.file === file && page.form)?.form, field, value);
     commit(pages.map((page) => (page.file === file && onForm.has(page.number) ? { ...page, form } : page)));
   },
 });

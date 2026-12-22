@@ -31,9 +31,9 @@ export function valueOf(field, form) {
 }
 
 /** A módosított űrlap: az azonos nevű mezők együtt változnak, a választógombok közül egy marad bejelölve. */
-export async function withValue(file, form, field, value) {
+export function withValue(fields, form, field, value) {
   const next = { ...form, [field.id]: { value } };
-  for (const other of (await fieldsOf(file)).values()) {
+  for (const other of fields.values()) {
     if (other.id === field.id || other.name !== field.fieldName) continue;
     if (field.radioButton) next[other.id] = { value: false };
     else if (field.checkBox) next[other.id] = { value: value && other.exportValues === field.exportValue };

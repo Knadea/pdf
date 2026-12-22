@@ -699,7 +699,8 @@ test('űrlap kitöltése olvasás közben, a mezők a mentett fájlban is megmar
   await field('megye').selectOption('Vas');
   await page.waitForFunction(() => !document.querySelector('.leaf .fresh'));
   await shot('13-urlap');
-  assert.equal(await page.locator('.leaf').nth(1).locator('.field').inputValue(), 'Őry Tűzkő Ödön');
+  // Az azonos nevű mező a másik lapon is kitöltődik.
+  await page.waitForFunction(() => document.querySelectorAll('.leaf')[1].querySelector('.field').value === 'Őry Tűzkő Ödön');
   assert.equal(await field('valasz').nth(0).isChecked(), false);
 
   const file = await saveAs('kitoltve.pdf', '#reader-save');

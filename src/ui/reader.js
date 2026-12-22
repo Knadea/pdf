@@ -70,6 +70,7 @@ export function createReader({ pages, openLink, setField, typing, onForm }) {
     Object.assign(view, { canvas, drawn: mine, divs: null });
     if (view.node.contains(document.activeElement)) document.activeElement.blur(); // a beírt szöveg ne vesszen el
     view.node.replaceChildren(canvas);
+    if (view.page !== page) repaint(view).catch((error) => console.warn('Nem rajzolható oldal', error)); // rajzolás közben töltötték ki
     if (page.marks?.length) {
       view.node.insertAdjacentHTML('beforeend', `<svg viewBox="0 0 ${full.width} ${full.height}"><g transform="matrix(${
         viewMatrix(page.rotation, size).join(' ')})">${marksToSvg(page.marks)}</g></svg>`);
