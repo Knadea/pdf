@@ -1,6 +1,6 @@
 // Szövegfelismerés: oldalanként egy láthatatlan szövegréteget tartalmazó PDF készül.
 import Tesseract from 'tesseract.js';
-import { isScan, renderPage } from './sources.js';
+import { isScan, renderRedacted } from './sources.js';
 
 const DPI = 300;
 const MAX_EDGE = 4200;
@@ -12,7 +12,8 @@ export async function recognize(pages, signal, onProgress) {
   const todo = [];
   for (const [i, page] of pages.entries()) {
     signal.throwIfAborted();
-    if (await isScan(page)) todo.push({ page, position: i + 1 });
+    // A kitakart oldal képként kerül a fájlba, ezért azt is fel kell ismerni.
+    if (page.marks?.some((mark) => mark.type === 'box') || await isScan(page)) todo.push({ page, position: i + 1 });
   }
   if (!todo.length) return [];
 
@@ -39,7 +40,13 @@ export async function recognize(pages, signal, onProgress) {
     while (next < todo.length) {
       signal.throwIfAborted();
       const { page, position } = todo[next++];
-      const canvas = await renderPage(page, page.rotation, (v) => Math.min(DPI / 72, MAX_EDGE / Math.max(v.width, v.height)));
+      let scale = 1;
+      const canvas = await renderRedacted(page, page.rotation, (v) => {
+        scale = Math.min(DPI / 72, MAX_EDGE / Math.max(v.width, v.height));
+        return scale;
+      });
+      // A pontos felbontás kell ahhoz, hogy a szövegréteg mérete egyezzen a lapéval.
+      await worker.setParameters({ user_defined_dpi: String(Math.round(scale * 72)) });
       const { data } = await worker.recognize(canvas, { pdfTextOnly: true }, { text: true, pdf: true });
       canvas.width = canvas.height = 0;
       if (data.text.trim()) layers.push({ page: position, pdf: new Uint8Array(data.pdf) });

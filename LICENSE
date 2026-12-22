@@ -14,8 +14,9 @@ MAGYAR
    hasznosítani. A forráskód nyilvánossága nem jelent felhasználási engedélyt.
 
 3. A program harmadik felek nyílt forrású összetevőit is tartalmazza. Ezekre
-   nem ez a licenc, hanem a saját licencük vonatkozik; a szövegük a programhoz
-   mellékelt LICENCEK.txt fájlban olvasható.
+   nem ez a licenc, hanem a saját licencük vonatkozik; a szövegük a LICENCEK.txt
+   fájlban olvasható: https://github.com/Knadea/pdf/blob/main/LICENCEK.txt
+   (a programban: kezdőlap, „Névjegy és licencek”).
 
 4. A 2. pont nem korlátozza azokat a jogokat, amelyeket kötelező jogszabály
    vagy a GitHub felhasználási feltételei biztosítanak.
@@ -31,7 +32,7 @@ for your own documents. Without prior written permission from the copyright
 holder you may not copy, modify, reuse, redistribute, publish, sell or otherwise
 commercially exploit the source code, the app, its name, its icon or any part of
 them. Public availability of the source code grants no licence. Third-party open
-source components remain under their own licences (see LICENCEK.txt shipped with
-the app). Rights granted by mandatory law or by the GitHub Terms of Service are
+source components remain under their own licences (see LICENCEK.txt in
+this repository and inside the app). Rights granted by mandatory law or by the GitHub Terms of Service are
 unaffected. Provided "as is", without warranty of any kind and, to the extent
 permitted by law, without liability for damages.

@@ -177,6 +177,7 @@ if (!app.requestSingleInstanceLock()) {
       (_details, callback) => callback({ cancel: true }),
     );
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+    session.defaultSession.setSpellCheckerEnabled(false); // különben szótárat töltene le
     Menu.setApplicationMenu(buildMenu());
     createWindow();
     app.on('activate', () => { if (!win) createWindow(); });

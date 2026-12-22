@@ -36,14 +36,16 @@ export async function createQpdf(locateFile) {
 
 /**
  * Az összeállított lapsorrend egyetlen PDF-be írása (/built.pdf).
- * Az első lap fájlja az alap, így annak könyvjelzői és adatai megmaradnak.
+ * Az első lap fájlja az alap, így annak könyvjelzői és adatai megmaradnak. `clean` esetén
+ * (kitakarásnál) üres az alap: a könyvjelzők, metaadatok, csatolmányok is elárulhatnák a szöveget.
  */
-export function assemble(qpdf, files, pages) {
+export function assemble(qpdf, files, pages, clean) {
   const order = [...new Set(pages.map((page) => page.file))];
   for (const index of order) qpdf.write(`/in${index}.pdf`, files[index].bytes);
 
   const password = (index) => (files[index].password ? [`--password=${files[index].password}`] : []);
-  const args = ['--warning-exit-0', '--decrypt', '--remove-restrictions', ...password(order[0]), `/in${order[0]}.pdf`, '--pages'];
+  const base = clean ? ['--empty'] : ['--decrypt', '--remove-restrictions', ...password(order[0]), `/in${order[0]}.pdf`];
+  const args = ['--warning-exit-0', ...base, '--pages'];
   for (let i = 0; i < pages.length;) {
     let j = i;
     while (j < pages.length && pages[j].file === pages[i].file) j++;
@@ -61,18 +63,39 @@ export function assemble(qpdf, files, pages) {
   for (const index of order) qpdf.remove(`/in${index}.pdf`);
 }
 
-/** Láthatatlan szövegréteg ráhelyezése a felismert oldalakra. */
-export function addTextLayer(qpdf, layers) {
-  layers.forEach((layer, i) => qpdf.write(`/ocr${i}.pdf`, layer.pdf));
-  qpdf.run(['--empty', '--pages', ...layers.flatMap((_, i) => [`/ocr${i}.pdf`, '1']), '--', '/layer.pdf']);
-  layers.forEach((_, i) => qpdf.remove(`/ocr${i}.pdf`));
+/** Az űrlapmezők és megjegyzések a lapba égetve, hogy a rájuk tett jelölés ne kerüljön alájuk. */
+export function flatten(qpdf, file, numbers) {
+  qpdf.write('/form.pdf', file.bytes);
+  const password = file.password ? [`--password=${file.password}`] : [];
   qpdf.run([
-    '--warning-exit-0', '/built.pdf', '--overlay', '/layer.pdf',
-    `--to=${toRanges(layers.map((layer) => layer.page))}`, '--', '/layered.pdf',
+    '--warning-exit-0', '--decrypt', '--remove-restrictions', ...password, '/form.pdf',
+    '--generate-appearances', '--flatten-annotations=all',
+    '--pages', '.', toRanges(numbers), '--', '/flat.pdf',
+  ]);
+  const bytes = qpdf.read('/flat.pdf');
+  qpdf.remove('/form.pdf');
+  qpdf.remove('/flat.pdf');
+  return bytes;
+}
+
+/** Egy réteg-PDF oldalainak ráhelyezése a megadott oldalakra. */
+export function overlay(qpdf, layer, numbers) {
+  qpdf.write('/layer.pdf', layer);
+  qpdf.run([
+    '--warning-exit-0', '/built.pdf', '--overlay', '/layer.pdf', `--to=${toRanges(numbers)}`, '--', '/layered.pdf',
   ]);
   qpdf.remove('/layer.pdf');
   qpdf.write('/built.pdf', qpdf.read('/layered.pdf'));
   qpdf.remove('/layered.pdf');
+}
+
+export function joinLayers(qpdf, parts) {
+  parts.forEach((part, i) => qpdf.write(`/ocr${i}.pdf`, part));
+  qpdf.run(['--empty', '--pages', ...parts.flatMap((_, i) => [`/ocr${i}.pdf`, '1']), '--', '/joined.pdf']);
+  parts.forEach((_, i) => qpdf.remove(`/ocr${i}.pdf`));
+  const bytes = qpdf.read('/joined.pdf');
+  qpdf.remove('/joined.pdf');
+  return bytes;
 }
 
 const SMALL = ['--object-streams=generate', '--recompress-flate', '--compression-level=9'];

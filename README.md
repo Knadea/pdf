@@ -28,6 +28,8 @@ A programnak nincs fizetős fejlesztői tanúsítványa, ezért az első indít�
 - **Egyesítés:** húzz be több PDF-et vagy képet (JPG, PNG), a lapok egymás után jelennek meg.
 - **Átrendezés:** fogd meg a lapot, és húzd a helyére. Több kijelölt lap egyszerre is mozgatható.
 - **Törlés, forgatás, másolat, csere:** jelöld ki a lapokat, és válassz az alsó sávból.
+- **Írás a lapra:** szöveg, kiemelés, szabadkézi rajz vagy aláírás.
+- **Kitakarás:** a letakart rész a mentett fájlból végleg kikerül, nem lehet kimásolni. Az ilyen oldal képként kerül az új fájlba.
 - **Szétszedés:** minden oldal külön fájlba, adott oldalszámonként vagy megadott részekre.
 - **Tömörítés:** két fokozat, mentés után látszik az új fájlméret.
 - **Szövegfelismerés (OCR):** a beszkennelt oldalak szövege kereshető és másolható lesz, magyarul és angolul.
@@ -51,4 +53,4 @@ npm run build && npm run test:app   # a teljes program végigkattintása
 
 Copyright © 2026 Knadea. **Minden jog fenntartva.**
 
-Az alkalmazást bárki ingyen letöltheti innen és használhatja. A forráskódot, a programot, a nevét és az ikonját viszont előzetes írásos engedély nélkül tilos lemásolni, módosítani, más projektben felhasználni, továbbterjeszteni vagy eladni. A részletek a [LICENSE](LICENSE) fájlban vannak. A beépített nyílt forrású összetevőkre a saját licencük érvényes.
+Az alkalmazást bárki ingyen letöltheti innen és használhatja. A forráskódot, a programot, a nevét és az ikonját viszont előzetes írásos engedély nélkül tilos lemásolni, módosítani, más projektben felhasználni, továbbterjeszteni vagy eladni. A részletek a [LICENSE](LICENSE) fájlban vannak. A beépített nyílt forrású összetevőkre a saját licencük érvényes, ezek a [LICENCEK.txt](LICENCEK.txt) fájlban olvashatók. Mindkettő megnézhető a programban is: kezdőlap, **Névjegy és licencek**.

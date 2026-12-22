@@ -212,6 +212,82 @@ test('fénykép hozzáadása, tömörítés és magyar szövegfelismerés', asyn
   assert.ok(Math.abs(line.transform[4] - 62.4) < 6 && Math.abs(line.transform[5] - 722) < 8, `hely: ${line.transform}`);
 });
 
+test('szöveg, rajz, kiemelés a lapon, elforgatva is a helyén', async () => {
+  await choose('#open', [await makePdf('T', 2, { field: true })]);
+  await waitPages(2);
+  await page.click('#edit');
+  await page.locator('#view-sheet svg').waitFor();
+  const at = async (x, y) => {
+    const box = await page.locator('#view-sheet').boundingBox();
+    return [box.x + box.width * x, box.y + box.height * y];
+  };
+  const drag = async (tool, from, to) => {
+    await page.click(`[data-tool=${tool}]`);
+    await page.mouse.move(...await at(...from));
+    await page.mouse.down();
+    await page.mouse.move(...await at(...to), { steps: 6 });
+    await page.mouse.up();
+  };
+  await page.mouse.click(...await at(0.5, 0.5));
+  await page.keyboard.type('Árvíztűrő őszi\nmásodik sor');
+  await drag('pen', [0.1, 0.7], [0.3, 0.8]);
+  await drag('mark', [0.1, 0.1], [0.4, 0.2]);
+  assert.equal(await page.locator('#view-sheet [data-mark]').count(), 3);
+  await shot('5-szerkeszto');
+
+  await page.click('#view-next');
+  await page.waitForFunction(() => document.querySelector('#view-label').textContent.startsWith('2'));
+  await page.click('#view-rotate');
+  await page.waitForFunction(() => { const b = document.querySelector('#view-sheet').getBoundingClientRect(); return b.width > b.height; });
+  await page.click('[data-tool=text]');
+  await page.mouse.click(...await at(0.25, 0.5));
+  await page.keyboard.type('forgatott');
+  await page.click('#view-close');
+  await page.waitForFunction(() => document.querySelectorAll('#grid .paper svg').length === 2);
+
+  const [one, two] = await readPages(await saveAs('jelolt.pdf'));
+  assert.match(one.text, /T1.*Árvíztűrő őszi.*második sor/);
+  const text = one.items.find((item) => item.str.includes('Árvíztűrő'));
+  assert.ok(Math.abs(text.transform[4] - 297.5) < 3 && Math.abs(text.transform[5] - (421 - 14 * 0.905)) < 3, `hely: ${text.transform}`);
+  // 90 fokkal elforgatott lap: a nézet (0.25, 0.5) pontja a lapon alulról (0.25 magasság), balról a felénél van.
+  assert.equal(two.rotate, 90);
+  const turned = two.items.find((item) => item.str === 'forgatott').transform;
+  assert.ok(Math.abs(turned[1]) > 10 && Math.abs(turned[0]) < 0.1, `irány: ${turned}`);
+  assert.ok(Math.abs(turned[4] - (297.5 + 14 * 0.905)) < 3 && Math.abs(turned[5] - 210.5) < 3, `hely: ${turned}`);
+});
+
+test('a kitakart szöveg nem nyerhető vissza', async () => {
+  await choose('#open', [await makePdf('TITKOS', 2)]);
+  await waitPages(2);
+  await cell(1).dblclick();
+  await page.locator('#view-sheet svg').waitFor();
+  await page.click('[data-tool=box]');
+  const box = await page.locator('#view-sheet').boundingBox();
+  await page.mouse.move(box.x + box.width * 0.05, box.y + box.height * 0.05);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.9, box.y + box.height * 0.2, { steps: 4 });
+  await page.mouse.up();
+  await shot('6-kitakaras');
+  await page.click('#view-close');
+  const file = await saveAs('takart.pdf', '#ocr'); // a szövegfelismerés sem hozhatja vissza
+  const [one, two] = await readPages(file);
+  assert.equal(one.text, '');
+  assert.equal(two.text, 'TITKOS2');
+  const qpdf = await createQpdf(() => path.join(root, 'node_modules/@neslinesli93/qpdf-wasm/dist/qpdf.wasm'));
+  qpdf.write('/t.pdf', await readFile(file));
+  qpdf.run(['--qdf', '--object-streams=disable', '/t.pdf', '/plain.pdf']);
+  const plain = Buffer.from(qpdf.read('/plain.pdf')).toString('latin1');
+  assert.ok(plain.includes('(TITKOS2)'), 'a nem takart oldal szövege megvan');
+  assert.ok(!plain.includes('TITKOS1'));
+});
+
+test('licencek a programban', async () => {
+  await page.click('#about');
+  const text = page.locator('#licenses');
+  await page.waitForFunction(() => document.querySelector('#licenses').textContent.length > 1000);
+  assert.match(await text.textContent(), /Minden jog fenntartva[\s\S]*pdfjs-dist[\s\S]*Tesseract OCR/);
+});
+
 test('hibás fájlra érthető üzenet, a program használható marad', async () => {
   const broken = path.join(dir, 'rossz.pdf');
   await writeFile(broken, 'ez nem pdf');

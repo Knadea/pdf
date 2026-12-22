@@ -1,5 +1,6 @@
 // A megnyitott fájlok kezelése: beolvasás, jelszó, bélyegképek.
 import * as pdfjs from 'pdfjs-dist';
+import { viewMatrix } from '../marks.js';
 import { runJob } from './jobs.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = 'pdf.worker.mjs';
@@ -67,6 +68,37 @@ export async function renderPage({ file, number }, rotation, fit) {
   await page.render({ canvas, viewport, background: '#fff' }).promise;
   page.cleanup();
   return canvas;
+}
+
+/** A lap mérete pontban, a felhasználói forgatás nélkül. */
+export async function pageSize({ file, number }) {
+  const { width, height } = (await sources[file].doc.getPage(number)).getViewport({ scale: 1 });
+  return { width, height };
+}
+
+/** A lap képe a kitakarásokkal együtt, egész képpontokra kifelé kerekítve. */
+export async function renderRedacted(page, rotation, fit) {
+  const canvas = await renderPage(page, rotation, fit);
+  const boxes = page.marks?.filter((mark) => mark.type === 'box') ?? [];
+  if (!boxes.length) return canvas;
+  const size = await pageSize(page);
+  const [a, b, c, d, e, f] = viewMatrix(rotation, size);
+  const scale = canvas.width / (rotation % 180 ? size.height : size.width);
+  const paint = canvas.getContext('2d');
+  for (const { x, y, w, h, color } of boxes) {
+    const xs = [x, x + w].flatMap((px) => [y, y + h].map((py) => (a * px + c * py + e) * scale));
+    const ys = [x, x + w].flatMap((px) => [y, y + h].map((py) => (b * px + d * py + f) * scale));
+    const [left, top] = [Math.floor(Math.min(...xs)), Math.floor(Math.min(...ys))];
+    paint.fillStyle = color;
+    paint.fillRect(left, top, Math.ceil(Math.max(...xs)) - left, Math.ceil(Math.max(...ys)) - top);
+  }
+  return canvas;
+}
+
+/** Van-e a lapon űrlapmező vagy megjegyzés, ami eltakarná a rátett jelölést. */
+export async function hasWidgets({ file, number }) {
+  const annotations = await (await sources[file].doc.getPage(number)).getAnnotations();
+  return annotations.some((annotation) => annotation.subtype !== 'Link');
 }
 
 const IMAGE_OPS = ['paintImageXObject', 'paintInlineImageXObject', 'paintImageMaskXObject'].map((op) => pdfjs.OPS[op]);

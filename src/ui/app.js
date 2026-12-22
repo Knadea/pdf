@@ -1,5 +1,7 @@
 import { chunks, moveBefore, parseRanges } from './ranges.js';
-import { addSource, renderPage, sources, thumbnail } from './sources.js';
+import { addSource, hasWidgets, pageSize, renderRedacted, sources, thumbnail } from './sources.js';
+import { marksToSvg } from '../marks.js';
+import { createEditor } from './editor.js';
 import { runJob } from './jobs.js';
 import { recognize } from './ocr.js';
 
@@ -40,6 +42,9 @@ function timeTravel(from, to) {
 
 // ---------------------------------------------------------------- lapok rajzolása
 const cells = new Map();
+const addTile = document.createElement('button');
+addTile.id = 'add-tile';
+addTile.innerHTML = `${icon('add')}<span>Fájlok<br>hozzáadása</span>`;
 const visible = new Set();
 const observer = new IntersectionObserver((entries) => {
   for (const { target, isIntersecting } of entries) {
@@ -53,15 +58,29 @@ async function loadThumb(cell, wanted = () => visible.has(cell)) {
   const thumb = await thumbnail(cell.page, wanted);
   if (!thumb) return;
   cell.thumb = thumb;
+  const paper = document.createElement('div');
+  paper.className = 'paper';
   const img = new Image();
   img.src = thumb.url;
   img.alt = '';
-  cell.querySelector('.sheet').replaceChildren(img);
+  paper.append(img);
+  cell.querySelector('.sheet').replaceChildren(paper);
+  drawThumbMarks(cell);
   fitThumb(cell);
 }
 
+async function drawThumbMarks(cell) {
+  const { page } = cell;
+  if (!page.marks?.length) { cell.querySelector('.paper svg')?.remove(); return; }
+  const { width, height } = await pageSize(page);
+  const paper = cell.querySelector('.paper');
+  if (cell.page !== page || !paper) return;
+  paper.querySelector('svg')?.remove();
+  paper.insertAdjacentHTML('beforeend', `<svg class="marks" viewBox="0 0 ${width} ${height}">${marksToSvg(page.marks)}</svg>`);
+}
+
 function fitThumb(cell) {
-  const img = cell.querySelector('img');
+  const img = cell.querySelector('.paper');
   if (!img) return;
   const size = cell.parentElement === grid ? Number($('#zoom').value) : 130;
   const { width, height } = cell.thumb;
@@ -106,6 +125,7 @@ function render() {
     cell.remove();
     cells.delete(id);
   }
+  if (!addTile.isConnected) grid.append(addTile);
   let at = grid.firstChild;
   pages.forEach((page, i) => {
     let cell = cells.get(page.id);
@@ -115,12 +135,14 @@ function render() {
       cells.set(page.id, cell);
     }
     const turned = cell.page?.rotation !== page.rotation;
+    const redrawn = cell.page?.marks !== page.marks;
     cell.page = page;
     cell.querySelector('.label').textContent = i + 1;
     if (cell === at) at = at.nextSibling;
     else grid.insertBefore(cell, at);
     if (fresh) observer.observe(cell);
     else if (turned) fitThumb(cell);
+    if (!fresh && redrawn && cell.thumb) drawThumbMarks(cell);
   });
 
   const count = sources.map(() => 0);
@@ -143,7 +165,7 @@ function render() {
   $('#summary').textContent = `${pages.length} oldal`;
   $('#undo').disabled = !past.length;
   $('#redo').disabled = !future.length;
-  for (const id of ['split', 'compress', 'ocr', 'save']) $(`#${id}`).disabled = !any;
+  for (const id of ['split', 'compress', 'ocr', 'edit', 'save']) $(`#${id}`).disabled = !any;
   renderSelection();
 }
 
@@ -392,15 +414,34 @@ const writeError = (code) => ({
   ENOSPC: 'Nincs elég hely a lemezen.',
 }[code] ?? 'Nem sikerült a mentés. Próbálja másik mappába.');
 
+/** A kitakart lap képpé alakítva: ami a takarás alatt volt, az nem kerül a fájlba. */
+async function rasterize(page) {
+  const canvas = await renderRedacted(page, 0, (v) => Math.min(200 / 72, 5000 / Math.max(v.width, v.height)));
+  const blob = await new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.88));
+  canvas.width = canvas.height = 0;
+  return blob;
+}
+
 /** A teljes feldolgozás: szövegfelismerés, összeállítás, tömörítés, szétszedés. */
 async function produce(list, { compress, ocr, ranges }, signal, show) {
   const layers = ocr ? await recognize(list, signal, show) : [];
   signal.throwIfAborted();
   const used = new Set(list.map((page) => page.file));
   const files = sources.map((source, i) => (used.has(i) ? { blob: source.blob, password: source.password } : null));
-  const job = runJob('build', {
-    files, layers, compress, ranges, pages: list.map(({ file, number, rotation }) => ({ file, number, rotation })),
-  }, show);
+  const ready = [];
+  for (const [i, { file, number, rotation, marks }] of list.entries()) {
+    signal.throwIfAborted();
+    const page = { file, number, rotation, marks: marks?.filter((mark) => mark.type !== 'box') };
+    if (marks?.length) {
+      show('Jelölések előkészítése…', i / list.length);
+      page.size = await pageSize(page);
+      if (page.marks.length < marks.length) page.raster = await rasterize(list[i]);
+      else page.flatten = await hasWidgets(page);
+    }
+    ready.push(page);
+  }
+  signal.throwIfAborted();
+  const job = runJob('build', { files, layers, compress, ranges, pages: ready }, show);
   signal.addEventListener('abort', job.cancel, { once: true });
   return { outputs: await job.result, recognized: layers.length };
 }
@@ -486,47 +527,35 @@ async function split() {
   });
 }
 
-// ---------------------------------------------------------------- nagy nézet
-let viewed = null;
-let viewRun = 0;
-async function view(id) {
-  const index = pages.findIndex((page) => page.id === id);
-  if (index < 0) { $('#view-dialog').close(); return; }
-  viewed = id;
-  const dialog = $('#view-dialog');
-  if (!dialog.open) dialog.showModal();
-  $('#view-label').textContent = `${index + 1} / ${pages.length}. oldal`;
-  $('#view-prev').disabled = index === 0;
-  $('#view-next').disabled = index === pages.length - 1;
-  const box = $('#view-page');
-  const run = ++viewRun;
-  const density = window.devicePixelRatio;
-  const canvas = await renderPage(pages[index], pages[index].rotation,
-    (v) => Math.min((box.clientWidth - 32) / v.width, (box.clientHeight - 32) / v.height) * density);
-  if (run !== viewRun) return;
-  canvas.style.width = `${canvas.width / density}px`;
-  box.replaceChildren(canvas);
+// ---------------------------------------------------------------- szerkesztő
+const editor = createEditor({
+  pages: () => pages,
+  setMarks: (id, marks) => commit(pages.map((page) => (page.id === id ? { ...page, marks } : page))),
+  rotate: (id) => rotate(new Set([id])),
+  remove: (id) => remove(new Set([id])),
+  undo: () => timeTravel(past, future),
+  canUndo: () => past.length > 0,
+});
+
+/** A kijelölt, ennek híján az első látható lap megnyitása szerkesztésre. */
+function editCurrent() {
+  const top = $('#scroll').getBoundingClientRect().top + 60;
+  const page = pages.find(({ id }) => selected.has(id))
+    ?? pages.find(({ id }) => cells.get(id).getBoundingClientRect().bottom > top + 80) ?? pages[0];
+  if (page) editor.open(page.id);
 }
-function viewStep(step) {
-  const target = pages[pages.findIndex((page) => page.id === viewed) + step];
-  if (target) view(target.id);
-}
-$('#view-prev').onclick = () => viewStep(-1);
-$('#view-next').onclick = () => viewStep(1);
-$('#view-close').onclick = () => $('#view-dialog').close();
-$('#view-rotate').onclick = () => { rotate(new Set([viewed])); view(viewed); };
-$('#view-delete').onclick = () => {
-  const index = pages.findIndex((page) => page.id === viewed);
-  const following = pages[index + 1] ?? pages[index - 1];
-  remove(new Set([viewed]));
-  view(following?.id);
-};
-$('#view-dialog').addEventListener('close', () => { viewed = null; viewRun++; $('#view-page').replaceChildren(); });
 
 // ---------------------------------------------------------------- események
 const addFiles = async () => insertFiles(await chooseFiles());
 $('#open').onclick = addFiles;
+$('#about').onclick = async () => {
+  const texts = await Promise.all(['LICENSE.txt', 'LICENCEK.txt'].map(async (file) => (await fetch(file)).text()));
+  $('#licenses').textContent = texts.join(`\n${'='.repeat(70)}\n\n`);
+  $('#about-dialog').showModal();
+};
 $('#add').onclick = addFiles;
+addTile.onclick = addFiles;
+$('#edit').onclick = editCurrent;
 $('#split').onclick = split;
 $('#compress').onclick = () => save('Tömörítés', pages, { level: 'medium' });
 $('#ocr').onclick = () => save('Szövegfelismerés', pages, { ocr: true });
@@ -563,7 +592,7 @@ grid.onclick = (event) => {
   if (!cell) return;
   const { id } = cell.page;
   const quick = event.target.closest('[data-quick]')?.dataset.quick;
-  if (quick === 'view') view(id);
+  if (quick === 'view') editor.open(id);
   else if (quick === 'rotate') rotate(new Set([id]));
   else if (quick === 'delete') remove(new Set([id]));
   else toggle(id, event.shiftKey);
@@ -571,7 +600,7 @@ grid.onclick = (event) => {
 grid.ondblclick = (event) => {
   if (event.target.closest('button')) return;
   const cell = event.target.closest('.page');
-  if (cell) view(cell.page.id);
+  if (cell) editor.open(cell.page.id);
 };
 
 // Húzás: saját lapok áthelyezése, illetve kívülről érkező fájlok beszúrása ugyanazzal a jelöléssel.
@@ -634,11 +663,7 @@ document.ondrop = (event) => {
 };
 
 document.onkeydown = (event) => {
-  if ($('#view-dialog').open) {
-    if (event.key === 'ArrowLeft') viewStep(-1);
-    if (event.key === 'ArrowRight') viewStep(1);
-    return;
-  }
+  if ($('#view-dialog').open) { editor.key(event); return; }
   if ($('dialog[open]')) return;
   const key = event.key.toLowerCase();
   if (event.ctrlKey || event.metaKey) {

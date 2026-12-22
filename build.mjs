@@ -32,13 +32,31 @@ const copies = [
 ];
 await Promise.all(copies.map(([from, to]) => cp(from, to, { recursive: true })));
 
-// A felhasznált nyílt forrású csomagok licencei a program mellé kerülnek.
-const notices = await Promise.all(
-  ['pdfjs-dist', '@cantoo/pdf-lib', 'tesseract.js', 'tesseract.js-core', '@neslinesli93/qpdf-wasm', '@tesseract.js-data/hun'].map(async (name) => {
-    const { version, license } = JSON.parse(await readFile(`${modules}/${name}/package.json`, 'utf8'));
+// A felhasznált nyílt forrású összetevők licencei: a repóban, a programban és a telepítő mellett is.
+const text = (file) => readFile(file, 'utf8');
+const packages = await Promise.all(
+  ['pdfjs-dist', '@cantoo/pdf-lib', '@pdf-lib/fontkit', 'tesseract.js', 'tesseract.js-core', '@neslinesli93/qpdf-wasm',
+    '@tesseract.js-data/hun', '@tesseract.js-data/eng', 'electron'].map(async (name) => {
+    const { version, license } = JSON.parse(await text(`${modules}/${name}/package.json`));
     const file = (await readdir(`${modules}/${name}`)).find((entry) => /^licen[cs]e/i.test(entry));
-    return `${name} ${version} (${license})\n\n${file ? await readFile(`${modules}/${name}/${file}`, 'utf8') : ''}`;
+    return [`${name} ${version} (${license})`, file ? await text(`${modules}/${name}/${file}`) : ''];
   }),
 );
-notices.push('qpdf 12 (Apache-2.0) https://github.com/qpdf/qpdf', 'Tesseract OCR (Apache-2.0) https://github.com/tesseract-ocr/tesseract');
-await writeFile('dist/LICENCEK.txt', notices.join(`\n\n${'='.repeat(70)}\n\n`));
+const apache = packages.find(([title]) => title.startsWith('pdfjs-dist'))[1];
+const bundled = await Promise.all([
+  ['Liberation Sans betűtípus', 'standard_fonts/LICENSE_LIBERATION'], ['Foxit betűtípusok', 'standard_fonts/LICENSE_FOXIT'],
+  ['OpenJPEG', 'wasm/LICENSE_OPENJPEG'], ['PDFium JBIG2', 'wasm/LICENSE_JBIG2'], ['QCMS', 'wasm/LICENSE_QCMS'],
+  ['CGATS001Compat színprofil', 'iccs/LICENSE'],
+].map(async ([title, file]) => [title, await text(`${modules}/pdfjs-dist/${file}`)]));
+const notices = [
+  ['A PDF Asztal által használt nyílt forrású összetevők licencei',
+    'A PDF Asztal saját kódjára a LICENSE fájl vonatkozik (minden jog fenntartva).\nAz alábbi összetevőkre a saját licencük érvényes.'],
+  ...packages,
+  ['qpdf 12, https://github.com/qpdf/qpdf (Apache-2.0)', apache],
+  ['Tesseract OCR, https://github.com/tesseract-ocr/tesseract (Apache-2.0)', apache],
+  ...bundled,
+  ['Chromium (az Electron része)', 'Az összetevőinek teljes listája és licencei: https://github.com/electron/electron/releases (LICENSES.chromium.html minden kiadás csomagjában).'],
+].map(([title, body]) => `${title}\n\n${body.replaceAll('\r\n', '\n').trim()}\n`).join(`\n${'='.repeat(70)}\n\n`);
+await writeFile('LICENCEK.txt', notices);
+await writeFile(`${ui}/LICENCEK.txt`, notices);
+await cp('LICENSE', `${ui}/LICENSE.txt`);

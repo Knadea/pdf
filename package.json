@@ -1,13 +1,14 @@
 {
   "name": "pdf-asztal",
   "productName": "PDF Asztal",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Egyszerű PDF-szerkesztő: egyesítés, szétszedés, átrendezés, tömörítés, szövegfelismerés. Minden a saját gépen marad.",
   "author": "Knadea",
   "devDependencies": {
     "@cantoo/pdf-lib": "^2.11.1",
     "@neslinesli93/qpdf-wasm": "^0.3.1",
+    "@pdf-lib/fontkit": "^1.1.1",
     "@tesseract.js-data/eng": "^1.0.0",
     "@tesseract.js-data/hun": "^1.0.0",
     "electron": "^45.8.2",

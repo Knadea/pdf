@@ -24,6 +24,13 @@
     <symbol id="i-right" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol>
     <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 14 6-6 6 6"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 10 6 6 6-6"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="m4 20 1-4.500L16.500 4l3.500 3.500L8.500 19zM14 6.500l3.500 3.500"/></symbol>
+    <symbol id="i-type" viewBox="0 0 24 24"><path d="M5 8V5h14v3M12 5v14M9 19h6"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M4 6h16M4 18h9"/><path d="M4 10h16v4H4z" fill="currentColor"/></symbol>
+    <symbol id="i-mark" viewBox="0 0 24 24"><path d="m9 13 7-9 4 3-7 9zM9 13l-2 3 3 2 3-2M4 21h16"/></symbol>
+    <symbol id="i-move" viewBox="0 0 24 24"><path d="m6 3 13 8-6 1.500L10 18z"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
     <symbol id="i-zoom" viewBox="0 0 24 24"><path d="M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13M15.500 15.500 21 21"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.500 5 5L19.500 7"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
@@ -31,7 +38,8 @@
 </svg>
 
 <header id="toolbar" hidden>
-  <button id="add" class="tool"><svg><use href="#i-add"/></svg>Hozzáadás</button>
+  <button id="add" class="tool strong"><svg><use href="#i-add"/></svg>Fájlok hozzáadása</button>
+  <button id="edit" class="tool"><svg><use href="#i-pen"/></svg>Írás, kitakarás</button>
   <button id="split" class="tool"><svg><use href="#i-split"/></svg>Szétszedés</button>
   <button id="compress" class="tool"><svg><use href="#i-shrink"/></svg>Tömörítés</button>
   <button id="ocr" class="tool"><svg><use href="#i-text"/></svg>Szövegfelismerés</button>
@@ -50,6 +58,7 @@
       <button id="open" class="primary big">Fájlok kiválasztása</button>
     </div>
     <p class="promise">A fájlok nem hagyják el ezt a számítógépet, és az eredetik sem változnak meg.</p>
+    <button id="about" class="link">Névjegy és licencek</button>
   </section>
 
   <section id="work" hidden>
@@ -122,17 +131,40 @@
   </form>
 </dialog>
 
-<dialog id="view-dialog" aria-label="Oldal nagyban">
+<dialog id="view-dialog" aria-label="Oldal szerkesztése">
   <div class="viewbar">
     <button id="view-prev" class="secondary" aria-label="Előző oldal"><svg><use href="#i-left"/></svg></button>
     <span id="view-label"></span>
     <button id="view-next" class="secondary" aria-label="Következő oldal"><svg><use href="#i-right"/></svg></button>
+    <button id="view-out" class="secondary" aria-label="Kicsinyítés"><svg><use href="#i-minus"/></svg></button>
+    <button id="view-in" class="secondary" aria-label="Nagyítás"><svg><use href="#i-plus"/></svg></button>
     <span class="gap"></span>
+    <button id="view-undo" class="secondary"><svg><use href="#i-undo"/></svg>Visszavonás</button>
     <button id="view-rotate" class="secondary"><svg><use href="#i-rotate"/></svg>Forgatás</button>
-    <button id="view-delete" class="secondary danger"><svg><use href="#i-trash"/></svg>Törlés</button>
-    <button id="view-close" class="primary">Bezárás</button>
+    <button id="view-delete" class="secondary danger"><svg><use href="#i-trash"/></svg>Oldal törlése</button>
+    <button id="view-close" class="primary">Kész</button>
   </div>
-  <div id="view-page"></div>
+  <div class="viewbar" id="edit-tools">
+    <button class="tool" data-tool="move"><svg><use href="#i-move"/></svg>Mozgatás</button>
+    <button class="tool" data-tool="text"><svg><use href="#i-type"/></svg>Szöveg</button>
+    <button class="tool" data-tool="box"><svg><use href="#i-box"/></svg>Kitakarás</button>
+    <button class="tool" data-tool="mark"><svg><use href="#i-mark"/></svg>Kiemelés</button>
+    <button class="tool" data-tool="pen"><svg><use href="#i-pen"/></svg>Rajz, aláírás</button>
+    <span id="edit-colors"></span>
+    <span id="edit-size"><button data-size="-1" aria-label="Kisebb"><svg><use href="#i-minus"/></svg></button><b></b><button data-size="1" aria-label="Nagyobb"><svg><use href="#i-plus"/></svg></button></span>
+    <button id="mark-delete" class="secondary danger"><svg><use href="#i-trash"/></svg>Kijelölt elem törlése</button>
+  </div>
+  <p id="edit-hint" role="status"></p>
+  <div id="view-page"><div id="view-sheet"></div></div>
+</dialog>
+
+<dialog id="about-dialog">
+  <form method="dialog">
+    <h2>PDF Asztal</h2>
+    <p>Copyright © 2026 Knadea. Minden jog fenntartva.</p>
+    <pre id="licenses" tabindex="0"></pre>
+    <menu><button value="ok" class="primary">Bezárás</button></menu>
+  </form>
 </dialog>
 
 <dialog id="progress-dialog">

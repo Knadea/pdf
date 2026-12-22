@@ -20,6 +20,9 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: A LICENCEK.txt naprakész
+        if: runner.os == 'macOS'
+        run: git diff --exit-code LICENCEK.txt
       - run: npx electron-builder --publish never
       - name: A kész program végigkattintása
         shell: bash
@@ -27,6 +30,7 @@ jobs:
       - name: Mac aláírás ellenőrzése
         if: runner.os == 'macOS'
         run: |
+          ls "release/mac-universal/PDF Asztal.app/Contents/Resources/LICENCEK.txt"
           codesign --verify --deep --strict --verbose=2 "release/mac-universal/PDF Asztal.app"
           lipo -archs "release/mac-universal/PDF Asztal.app/Contents/MacOS/PDF Asztal"
           plutil -extract LSMinimumSystemVersion raw "release/mac-universal/PDF Asztal.app/Contents/Info.plist"
@@ -52,5 +56,5 @@ jobs:
         run: |
           tag="v$(jq -r .version package.json)"
           if gh release view "$tag" >/dev/null 2>&1; then echo "$tag már létezik"; exit 0; fi
-          gh release create "$tag" files/PDF-Asztal-Windows.exe files/PDF-Asztal-Mac.dmg \
+          gh release create "$tag" files/PDF-Asztal-Windows.exe files/PDF-Asztal-Mac.dmg LICENSE LICENCEK.txt \
             --target "$GITHUB_SHA" --title "PDF Asztal ${tag#v}" --notes "Letöltés és telepítés: lásd a README-t."
