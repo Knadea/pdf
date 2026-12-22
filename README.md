@@ -9,19 +9,25 @@ Egyszerű, magyar nyelvű PDF-szerkesztő Windowsra és Macre. Internet nélkül
 | Géped | Letöltés |
 |---|---|
 | **Windows** 10 vagy 11 | [PDF-Asztal-Windows.exe](https://github.com/Knadea/pdf/releases/latest/download/PDF-Asztal-Windows.exe) |
-| **Mac**, macOS 13 vagy újabb (Apple és Intel processzor) | [PDF-Asztal-Mac.dmg](https://github.com/Knadea/pdf/releases/latest/download/PDF-Asztal-Mac.dmg) |
+| **Mac**, macOS 13 vagy újabb (Apple és Intel processzor) | [PDF-Asztal-Mac.dmg](https://github.com/Knadea/pdf/releases/latest/download/PDF-Asztal-Mac.dmg)<br>**Nem indul el? [Így engedélyezd](#macen-ha-nem-indul-el-így-engedélyezd)** |
 
-A programnak nincs fizetős fejlesztői tanúsítványa, ezért az első indításkor a rendszer rákérdez. Ezt csak egyszer kell megtenni.
+### Macen: ha nem indul el, így engedélyezd
 
-**Windows**
+A Mac az első indításkor letiltja a programot, mert nincs fizetős Apple-tanúsítványa. Ez nem hiba, és csak egyszer kell engedélyezni:
+
+1. Nyisd meg a letöltött fájlt, és húzd a **PDF Asztal** ikont az **Alkalmazások** mappába.
+2. Indítsd el a programot. Megjelenik, hogy a Mac nem tudja ellenőrizni: kattints a **Kész** gombra (ne a Kukába helyezésre).
+3. Kattints bal felül az **Apple menüre**, majd **Rendszerbeállítások › Adatvédelem és biztonság**.
+4. Görgess le a **Biztonság** részhez. A PDF Asztal neve mellett kattints a **Megnyitás mindenképp** gombra.
+5. Írd be a Mac jelszavát, és erősítsd meg a megnyitást. Innentől rendesen indul.
+
+Ha nincs ott a gomb, indítsd el újra a programot, és nézd meg ismét: a gomb az indítási kísérlet után nagyjából egy órán át látszik.
+
+### Windowson
+
 1. Nyisd meg a letöltött fájlt.
 2. Ha megjelenik „A Windows megvédte a számítógépet” ablak: **További információ**, majd **Futtatás mindenképpen**.
 3. A program magától települ és elindul, az asztalra ikon kerül.
-
-**Mac**
-1. Nyisd meg a letöltött fájlt, és húzd a PDF Asztal ikont az Alkalmazások mappába.
-2. Indítsd el. A Mac azt írja, hogy nem tudja ellenőrizni; zárd be ezt az ablakot.
-3. **Rendszerbeállítások › Adatvédelem és biztonság**, görgess le, majd **Megnyitás mindenképp**.
 
 ## Frissítés
 

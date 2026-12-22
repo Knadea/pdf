@@ -82,7 +82,7 @@ jobs:
           tag="v$(jq -r .version package.json)"
           if gh release view "$tag" >/dev/null 2>&1; then echo "$tag már létezik"; exit 0; fi
           gh release create "$tag" files/PDF-Asztal-Windows.exe files/PDF-Asztal-Mac.dmg LICENSE LICENCEK.txt \
-            --target "$GITHUB_SHA" --title "PDF Asztal ${tag#v}" --notes "Letöltés és telepítés: lásd a README-t."
+            --target "$GITHUB_SHA" --title "PDF Asztal ${tag#v}" --notes-file .github/kiadas.md
 
   # A kiadás után: a nyilvános 1.2.0 tényleg megtalálja és letölti-e.
   live:
