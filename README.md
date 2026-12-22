@@ -46,3 +46,9 @@ npm run build && npm run test:app   # a teljes program végigkattintása
 ```
 
 Új kiadáshoz emeld a verziót a `package.json`-ban, és tedd a `main` ágra: a GitHub Actions elkészíti a telepítőket, kipróbálja a kész programot Windowson és Macen, majd közzéteszi a kiadást.
+
+## Felhasználás
+
+Copyright © 2026 Knadea. **Minden jog fenntartva.**
+
+Az alkalmazást bárki ingyen letöltheti innen és használhatja. A forráskódot, a programot, a nevét és az ikonját viszont előzetes írásos engedély nélkül tilos lemásolni, módosítani, más projektben felhasználni, továbbterjeszteni vagy eladni. A részletek a [LICENSE](LICENSE) fájlban vannak. A beépített nyílt forrású összetevőkre a saját licencük érvényes.

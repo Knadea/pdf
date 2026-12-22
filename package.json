@@ -25,5 +25,6 @@
     "start": "node build.mjs && electron .",
     "test": "node --test test/unit.test.js",
     "test:app": "node --test test/app.test.js"
-  }
+  },
+  "license": "SEE LICENSE IN LICENSE"
 }

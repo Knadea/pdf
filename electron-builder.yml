@@ -4,6 +4,10 @@ directories: { output: release, buildResources: assets }
 files: [dist/**, package.json]
 electronLanguages: [hu, en-US, en]
 npmRebuild: false
+copyright: Copyright © 2026 Knadea. Minden jog fenntartva.
+extraResources:
+  - { from: LICENSE, to: LICENSE.txt }
+  - { from: dist/LICENCEK.txt, to: LICENCEK.txt }
 icon: assets/icon.png
 win:
   target: [{ target: nsis, arch: x64 }]
