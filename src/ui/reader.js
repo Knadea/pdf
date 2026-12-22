@@ -28,7 +28,7 @@ export function createReader({ pages, openLink, setField, typing, onForm }) {
       if (view !== target.view) continue;
       view.near = isIntersecting;
       if (isIntersecting) want(view);
-      else if (view.drawn) clear(view); // a messze lévő lapok ne foglalják a memóriát
+      else clear(view); // a messze lévő lapok ne foglalják a memóriát
     }
   }, { root: box, rootMargin: '120% 0px' });
 
@@ -60,13 +60,14 @@ export function createReader({ pages, openLink, setField, typing, onForm }) {
     const { page, size } = view;
     const mine = scale;
     const turn = view.turn = (view.turn ?? 0) + 1; // közben indult újabb kirajzolás után ez már ne tegyen rá semmit
+    view.drawn = null; // ha közben megint más méret kell, ez a félkész állapot ne számítson késznek
     const full = viewSize(page.rotation, size);
     const sharp = Math.min(mine * window.devicePixelRatio, Math.sqrt(MAX_PIXELS / (full.width * full.height)));
     const canvas = await renderPage(page, page.rotation, () => sharp);
     const gone = () => view.turn !== turn || views.get(page.id) !== view || !view.near || !open;
     if (gone()) return;
     if (mine !== scale) { want(view); return; }
-    if (view.drawn) view.layer?.cancel();
+    view.layer?.cancel();
     Object.assign(view, { canvas, drawn: mine, divs: null });
     if (view.node.contains(document.activeElement)) document.activeElement.blur(); // a beírt szöveg ne vesszen el
     view.node.replaceChildren(canvas);
@@ -156,12 +157,12 @@ export function createReader({ pages, openLink, setField, typing, onForm }) {
   async function drawText(view, gone) {
     const { page } = view;
     if (hidesText(page)) return;
-    const content = await textOf(page);
+    const [content, viewport] = [await textOf(page), await viewportOf(page, page.rotation, scale)];
     if (gone()) return;
     const container = document.createElement('div');
     container.className = 'textLayer';
     container.style.setProperty('--total-scale-factor', scale);
-    const layer = new TextLayer({ textContentSource: content, container, viewport: await viewportOf(page, page.rotation, scale) });
+    const layer = new TextLayer({ textContentSource: content, container, viewport });
     view.layer = layer;
     view.node.append(container);
     await layer.render().catch((error) => { if (error?.name !== 'AbortException') throw error; });

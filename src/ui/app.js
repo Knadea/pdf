@@ -662,10 +662,11 @@ function previewSplit() {
   }
 }
 // ---------------------------------------------------------------- oldalszám és vízjel
+let stampSizes = null; // a lapok mérete; amíg nincs meg, nem lehet rátenni
 function previewStamps() {
   for (const kind of ['number', 'watermark']) $(`#${kind}-on`).closest('fieldset').querySelector('.options').classList.toggle('off', !$(`#${kind}-on`).checked);
   const [number, watermark] = [$('#number-on').checked, $('#watermark-on').checked];
-  $('#stamp-dialog button[value=ok]').disabled = (!number && !watermark && !$('#stamp-dialog').dataset.had) || (watermark && !$('#watermark-text').value.trim());
+  $('#stamp-dialog button[value=ok]').disabled = !stampSizes || (!number && !watermark && !$('#stamp-dialog').dataset.had) || (watermark && !$('#watermark-text').value.trim());
 }
 async function stampPages() {
   const [number, watermark] = [stampOf(pages, 'number'), stampOf(pages, 'watermark')];
@@ -679,7 +680,13 @@ async function stampPages() {
     $('#number-skip').checked = number.skipFirst;
   }
   if (watermark) $('#watermark-text').value = watermark.text;
+  stampSizes = null;
   previewStamps();
+  guarded(async () => {
+    const [sizes] = await Promise.all([Promise.all(pages.map(pageSize)), ready()]);
+    stampSizes = sizes;
+    previewStamps();
+  });
   if (!await ask($('#stamp-dialog'))) return;
   const wanted = {
     number: $('#number-on').checked && {
@@ -687,9 +694,7 @@ async function stampPages() {
     },
     watermark: $('#watermark-on').checked && { text: $('#watermark-text').value.trim() },
   };
-  await ready();
-  const sizes = await Promise.all(pages.map(pageSize));
-  commit(stamped(pages, sizes, wanted, () => `b${nextId++}`));
+  commit(stamped(pages, stampSizes, wanted, () => `b${nextId++}`));
 }
 
 async function split() {

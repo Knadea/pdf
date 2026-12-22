@@ -611,7 +611,7 @@ test('megtekintő: olvasás, keresés, másolás, nyomtatás, hivatkozás', asyn
   await page.click('[data-act=rotate]');
   await page.click('#read');
   await page.waitForFunction(() => document.querySelector('#reader-page').value === '4');
-  await page.waitForFunction(() => { const { width: w, height: h } = document.querySelectorAll('.leaf')[3].getBoundingClientRect(); return w > h; });
+  await page.waitForFunction(() => { const { width: w, height: h } = document.querySelectorAll('.leaf')[3]?.getBoundingClientRect() ?? {}; return w > h; });
   await page.locator('.leaf').nth(3).locator('canvas').waitFor();
   await shot('12-forgatva');
 });
