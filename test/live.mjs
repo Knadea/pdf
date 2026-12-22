@@ -20,10 +20,18 @@ if (mac) {
   execFileSync(path.resolve(name), ['/S']);
   exe = path.join(process.env.LOCALAPPDATA, 'Programs/pdf-asztal/PDF Asztal.exe');
 }
-const app = await _electron.launch({ executablePath: exe });
-app.process().stderr.on('data', (data) => { if (/frissítés/i.test(data)) console.log(String(data).trim()); });
-const page = await app.firstWindow();
-await page.locator('#update-now').waitFor({ timeout: 240000 });
-console.log('✔ az 1.2.0 megtalálta:', await page.locator('#update span').textContent());
-await app.evaluate(({ app: electron }) => electron.exit(0)).catch(() => {});
-process.exit(0);
+// Mint a felhasználónál: ha elsőre nem sikerül (lassú letöltés, a GitHub óránkénti korlátja), a következő indítás újra próbálja.
+for (let round = 1; round <= 3; round++) {
+  const app = await _electron.launch({ executablePath: exe });
+  app.process().stderr.on('data', (data) => { if (/frissítés/i.test(data)) console.log(String(data).trim()); });
+  const page = await app.firstWindow();
+  const found = await page.locator('#update-now').waitFor({ timeout: 200000 }).then(() => true, () => false);
+  if (found) console.log(`✔ az 1.2.0 megtalálta (${round}. indítás):`, await page.locator('#update span').textContent());
+  else {
+    const { status, headers } = await fetch('https://api.github.com/repos/Knadea/pdf/releases/latest');
+    console.log(`${round}. indítás: nincs frissítés. GitHub-válasz: ${status}, hátralévő kérések: ${headers.get('x-ratelimit-remaining')}`);
+  }
+  await app.evaluate(({ app: electron }) => electron.exit(0)).catch(() => {});
+  if (found) process.exit(0);
+}
+process.exit(1);
