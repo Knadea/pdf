@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, readFileSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -43,7 +43,7 @@ const server = http.createServer((request, response) => {
   if (request.url === '/file') { createReadStream(next).pipe(response); return; }
   response.setHeader('content-type', 'application/json');
   response.end(JSON.stringify({
-    tag_name: 'v9.9.9', assets: [{ name, digest: `sha256:${digest}`, browser_download_url: `http://127.0.0.1:${server.address().port}/file` }],
+    tag_name: 'v9.9.9', assets: [{ name, size: statSync(next).size, digest: `sha256:${digest}`, browser_download_url: `http://127.0.0.1:${server.address().port}/file` }],
   }));
 });
 await new Promise((done) => { server.listen(0, '127.0.0.1', done); });
@@ -63,7 +63,7 @@ await stop();
 
 // 1. Internet nélkül is elindul, szó nélkül.
 const offline = await launch('http://127.0.0.1:59999/');
-await sleep(3000);
+await offline.page.locator('#update-state', { hasText: 'nem sikerült' }).waitFor();
 assert.equal(await offline.page.isVisible('#update'), false);
 assert.equal(await offline.page.isVisible('#toast'), false);
 await offline.app.close();
@@ -73,10 +73,15 @@ console.log('✔ internet nélkül elindul');
 const good = digest;
 digest = '0'.repeat(64);
 const broken = await launch(feed);
-await sleep(10000);
+await broken.page.locator('#update-state', { hasText: 'nem sikerült' }).waitFor({ timeout: 60000 });
 assert.equal(await broken.page.isVisible('#update'), false);
-await broken.app.close();
+// A kézi keresés gomb is működik, és jó fájllal már sikerül.
 digest = good;
+await broken.page.click('#update-search');
+await broken.page.locator('#update-now').waitFor({ timeout: 120000 });
+console.log('✔ kézi keresés');
+await broken.app.evaluate(({ app }) => app.exit(0)).catch(() => {}); // telepítés nélkül
+await stop();
 assert.ok(installed().startsWith(old));
 console.log('✔ hibás letöltést eldob');
 

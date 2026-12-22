@@ -181,3 +181,4 @@ body.selecting #toast { bottom: 106px; }
 #update { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: #f8e7bd; border-bottom: 1px solid #e2c98a; }
 #update span { flex: 1; }
 #update button { padding: 6px 16px; min-height: 40px; }
+#version-line { color: var(--soft); min-height: 34px; }

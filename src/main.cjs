@@ -164,6 +164,8 @@ handle('show-saved', (token) => {
   if (target?.last) shell.showItemInFolder(target.last);
 });
 handle('version', () => app.getVersion());
+const reportUpdate = (update) => win?.webContents.send('update', update);
+handle('update-search', () => { updater.search(reportUpdate); });
 handle('update-now', () => updater.installNow());
 handle('set-dirty', (value) => { dirty = Boolean(value); });
 
@@ -188,7 +190,7 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     Menu.setApplicationMenu(buildMenu());
     createWindow();
-    win.webContents.once('did-finish-load', () => updater.start((update) => win?.webContents.send('update-ready', update)));
+    win.webContents.once('did-finish-load', () => updater.start(reportUpdate));
   });
   // Macen is kilép az ablak bezárásakor: egyablakos program, és a frissítés is ekkor települ.
   app.on('window-all-closed', () => app.quit());

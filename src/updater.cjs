@@ -1,6 +1,6 @@
 // Frissítés: induláskor megnézi a legújabb GitHub-kiadást, a háttérben letölti, és kilépéskor telepíti.
 // Az Electron beépített frissítője Macen fizetős Apple-tanúsítványt igényel, ezért saját megoldás kell.
-// Bármilyen hiba (nincs internet, tele a lemez…) csendben marad: a program a mostani verzióval megy tovább.
+// Hiba (nincs internet, tele a lemez…) nem zavarja a munkát, csak a kezdőlap alján látszik: a program a mostani verzióval megy tovább.
 const { app, session, shell } = require('electron');
 const { execFile, spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
@@ -35,7 +35,7 @@ async function sha256(file) {
   return hash.digest('hex');
 }
 
-async function download(web, asset, file) {
+async function download(web, asset, file, onPercent) {
   const wanted = asset.digest.replace(/^sha256:/, '');
   if (fs.existsSync(file) && await sha256(file) === wanted) return;
   const response = await web.fetch(asset.browser_download_url);
@@ -44,7 +44,12 @@ async function download(web, asset, file) {
   const out = fs.createWriteStream(partial);
   const failed = new Promise((_, reject) => { out.once('error', reject); });
   failed.catch(() => {});
+  let size = 0;
+  let shown = -1;
   for await (const chunk of response.body) {
+    size += chunk.length;
+    const percent = Math.floor((size / asset.size) * 100);
+    if (percent > shown) onPercent(shown = percent);
     if (!out.write(chunk)) await Promise.race([new Promise((drained) => { out.once('drain', drained); }), failed]);
   }
   await Promise.race([new Promise((done) => { out.end(done); }), failed]);
@@ -83,35 +88,37 @@ function replaceable() {
 
 const failedMark = () => path.join(dir(), 'sikertelen');
 
-async function check(onReady) {
-  if (!ASSET || (!app.isPackaged && !TEST_FEED)) return;
+/** Az állapotot folyamatosan jelzi: checking, current, downloading, ready, error. */
+async function check(report) {
+  report({ state: 'checking' });
   // Külön munkamenet: a felület hálózati tiltása változatlanul él.
   const web = session.fromPartition('frissites', { cache: false });
   const response = await web.fetch(TEST_FEED ?? LATEST, {
     headers: { accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(20000),
   });
-  if (!response.ok) return;
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const release = await response.json();
   const version = /^v(\d+\.\d+\.\d+)$/.exec(release.tag_name)?.[1];
   if (!version || !newer(version, app.getVersion())) {
     fs.rmSync(dir(), { recursive: true, force: true }); // az előző frissítés maradéka
+    report({ state: 'current' });
     return;
   }
   const asset = release.assets.find(({ name }) => name === ASSET);
-  if (!asset || !/^sha256:[0-9a-f]{64}$/.test(asset.digest ?? '')) return;
-  if (!TEST_FEED && !asset.browser_download_url.startsWith(DOWNLOADS)) return;
+  if (!asset || !/^sha256:[0-9a-f]{64}$/.test(asset.digest ?? '')) throw new Error('Hiányos kiadás');
+  if (!TEST_FEED && !asset.browser_download_url.startsWith(DOWNLOADS)) throw new Error('Idegen letöltési cím');
 
   fs.mkdirSync(dir(), { recursive: true });
   const file = path.join(dir(), `${version}-${ASSET}`);
   for (const old of fs.readdirSync(dir())) {
     if (/^\d.*(dmg|exe)(\.part)?$/.test(old) && old !== path.basename(file)) fs.rmSync(path.join(dir(), old), { force: true });
   }
-  await download(web, asset, file);
+  await download(web, asset, file, (percent) => report({ state: 'downloading', version, percent }));
   // Ha ennél a verziónál már nem sikerült a csere, ne próbálkozzunk vele minden indításkor.
   const failedBefore = fs.existsSync(failedMark()) && fs.readFileSync(failedMark(), 'utf8') === version;
   const manual = failedBefore || (MAC && !replaceable());
   ready = { version, file, manual, app: MAC && !manual ? await unpack(file, version) : null };
-  onReady({ version, manual });
+  report({ state: 'ready', version, manual });
 }
 
 function move(from, to) {
@@ -157,9 +164,24 @@ function installOnQuit() {
   }
 }
 
-function start(onReady) {
+let running = false;
+/** Induláskor magától, később a „Frissítés keresése” gombra. */
+async function search(report) {
+  if (running || ready || !ASSET || (!app.isPackaged && !TEST_FEED)) return;
+  running = true;
+  try {
+    await check(report);
+  } catch (error) {
+    console.warn('A frissítés kimaradt:', error.message);
+    report({ state: 'error' });
+  } finally {
+    running = false;
+  }
+}
+
+function start(report) {
   app.on('quit', installOnQuit);
-  check(onReady).catch((error) => console.warn('A frissítés kimaradt:', error.message));
+  search(report);
 }
 
 /** A „Frissítés most” gomb. */
@@ -170,4 +192,4 @@ async function installNow() {
   app.quit();
 }
 
-module.exports = { start, installNow, cancelRelaunch: () => { relaunch = false; } };
+module.exports = { start, search, installNow, cancelRelaunch: () => { relaunch = false; } };

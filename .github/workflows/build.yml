@@ -34,6 +34,9 @@ jobs:
         run: |
           npx electron-builder --publish never -c.extraMetadata.version=9.9.9 -c.directories.output=release-next
           node test/update.mjs
+      - name: A már kiadott 1.2.0 megtalálja-e a legújabb kiadást
+        continue-on-error: true # a GitHub korlátozhatja a közös gépek lekérdezéseit
+        run: node test/live.mjs
       - name: Mac aláírás ellenőrzése
         if: runner.os == 'macOS'
         run: |

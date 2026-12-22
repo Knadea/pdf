@@ -594,16 +594,28 @@ function editCurrent() {
 
 // ---------------------------------------------------------------- események
 const addFiles = async () => insertFiles(await chooseFiles());
-window.desktop.onUpdate(({ version, manual }) => {
+const updateTexts = {
+  checking: () => 'Frissítés keresése…',
+  current: () => 'Ez a legújabb verzió.',
+  downloading: ({ version, percent }) => `Új verzió (${version}) letöltése: ${percent}%`,
+  ready: ({ version }) => `Az új verzió (${version}) letöltve.`,
+  error: () => 'Most nem sikerült frissítést keresni. Van internetkapcsolat?',
+};
+window.desktop.onUpdate((update) => {
+  const { state, version, manual } = update;
+  $('#update-state').textContent = updateTexts[state](update);
+  $('#update-search').hidden = !['current', 'error'].includes(state);
+  if (state !== 'ready') return;
   $('#update span').textContent = manual
     ? `Letöltöttem az új verziót (${version}). Megnyitás után húzza a PDF Asztal ikont az Alkalmazások mappába.`
     : `Letöltöttem az új verziót (${version}). Kilépéskor magától települ, vagy most is frissíthet.`;
   $('#update-now').textContent = manual ? 'Telepítő megnyitása' : 'Frissítés most';
   $('#update').hidden = false;
 });
+$('#update-search').onclick = () => window.desktop.searchUpdate();
 $('#update-now').onclick = () => window.desktop.updateNow();
 $('#update-later').onclick = () => { $('#update').hidden = true; };
-window.desktop.version().then((version) => { $('#version').textContent = `${version} verzió.`; });
+window.desktop.version().then((version) => { $('#version').textContent = `PDF Asztal ${version}.`; });
 $('#open').onclick = addFiles;
 $('#about').onclick = async () => {
   const texts = await Promise.all(['LICENSE.txt', 'LICENCEK.txt'].map(async (file) => (await fetch(file)).text()));
