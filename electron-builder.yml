@@ -19,7 +19,7 @@ nsis:
   include: assets/installer.nsh
 mac:
   # Alternate: felkínálja magát a PDF-ekhez, de nem veszi át az alapértelmezett olvasó helyét
-  fileAssociations: [{ ext: pdf, name: PDF-dokumentum, role: Editor, rank: Alternate, icon: assets/icon.png }]
+  fileAssociations: [{ ext: pdf, name: PDF-dokumentum, role: Editor, rank: Alternate }]
   target: [{ target: dmg, arch: universal }]
   artifactName: PDF-Asztal-Mac.${ext}
   category: public.app-category.productivity

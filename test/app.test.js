@@ -51,6 +51,10 @@ async function fontsOf(file) {
 }
 const texts = async (file) => (await readPages(file)).map((entry) => entry.text).join(' ');
 
+/** Az eszköztár váltása átméretezheti a lapot: csak a kész lapon szabad helyet mérni vagy képet nézni. */
+const settled = () => page.locator('#view-sheet[aria-busy=false] svg').waitFor({ state: 'attached' });
+const sheetBox = async () => { await settled(); return page.locator('#view-sheet').boundingBox(); };
+
 async function choose(button, files) {
   const chooser = page.waitForEvent('filechooser');
   await page.click(button);
@@ -262,7 +266,7 @@ test('szöveg, rajz, kiemelés a lapon, elforgatva is a helyén', async () => {
   while (await page.isEnabled('#view-out')) await page.click('#view-out');
   await page.waitForFunction(() => document.querySelector('#view-sheet').offsetHeight < document.querySelector('#view-page').clientHeight);
   const at = async (x, y) => {
-    const box = await page.locator('#view-sheet').boundingBox();
+    const box = await sheetBox();
     return [box.x + box.width * x, box.y + box.height * y];
   };
   const drag = async (tool, from, to) => {
@@ -306,7 +310,7 @@ test('a kitakart szöveg nem nyerhető vissza', async () => {
   await cell(1).dblclick();
   await page.locator('#view-sheet svg').waitFor();
   await page.click('[data-tool=box]');
-  const box = await page.locator('#view-sheet').boundingBox();
+  const box = await sheetBox();
   await page.mouse.move(box.x + box.width * 0.05, box.y + box.height * 0.05);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.9, box.y + box.height * 0.2, { steps: 4 });
@@ -361,12 +365,12 @@ test('meglévő szöveg átírása, betűtípus, félkövér, dőlt, aláhúzott
 
 /** A lap üres részére kattint: az írás befejeződik. */
 async function finishLine() {
-  const box = await page.locator('#view-sheet').boundingBox();
+  const box = await sheetBox();
   await page.mouse.click(box.x + box.width * 0.95, box.y + 20);
   await page.locator('#writing').waitFor({ state: 'detached' });
-  await page.waitForTimeout(300); // a lap a régi sor nélkül újrarajzolódik
+  await settled(); // a lap a régi sor nélkül újrarajzolódik
 }
-const sheetImage = async () => (await page.locator('#view-sheet').screenshot()).toString('base64');
+const sheetImage = async () => { await settled(); return (await page.locator('#view-sheet').screenshot()).toString('base64'); };
 
 test('az átírt sor megtartja a fájl saját betűit, vegyes stílusát, és visszaállítható', async () => {
   const doc = await PDFDocument.create();
@@ -384,7 +388,6 @@ test('az átírt sor megtartja a fájl saját betűit, vegyes stílusát, és vi
   await page.click('#edit');
   const line = page.locator('[data-line]').first();
   await line.waitFor({ state: 'attached' });
-  await page.waitForTimeout(300);
   const before = await sheetImage();
 
   // Stílus oda és vissza, majd ugyanaz a szöveg: pontosan az eredeti sor marad.
@@ -406,7 +409,6 @@ test('az átírt sor megtartja a fájl saját betűit, vegyes stílusát, és vi
   await page.keyboard.type('0'); // 12 500 → 10 500
   await finishLine();
   await page.click('#view-undo');
-  await page.waitForTimeout(300);
   assert.equal(await sheetImage(), before);
 
   await line.click();
@@ -541,7 +543,7 @@ test('megtekintő: olvasás, keresés, másolás, nyomtatás, hivatkozás', asyn
     shell.openExternal = async (url) => { globalThis.asked.push(url); };
   });
   await page.locator('.leaf a[title^=https]').click();
-  await page.waitForTimeout(200);
+  for (let i = 0; i < 50 && await app.evaluate(() => globalThis.asked.length) < 2; i++) await page.waitForTimeout(100);
   assert.deepEqual(await app.evaluate(() => globalThis.asked), ['https://example.com/', 'https://example.com/']);
 
   // Nyomtatás: a rendszer ablaka helyett PDF-be, mert azon ugyanaz az elrendezés látszik.
@@ -583,6 +585,8 @@ test('dupla kattintás és „Megnyitás ezzel”: az üres ablakba, utána új 
       spawn(program, [...(exe ? [] : [root]), ...(process.platform === 'linux' ? ['--no-sandbox'] : []), file], { env, stdio: 'ignore' });
     }
   };
+  // Az újratöltött kezdőlap jelentse be, hogy üres, mielőtt a fájl megérkezik.
+  await page.evaluate(() => window.desktop.report({ dirty: false, empty: true }));
   await open(one);
   await page.locator('#reader .leaf canvas').first().waitFor();
   assert.match(await page.title(), /^Első\.pdf/);

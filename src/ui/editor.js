@@ -175,8 +175,15 @@ export function createEditor({ pages, setMarks, rotate, remove, undo, canUndo, r
     const gone = [...skipped(marks()), ...(writing?.replaces?.ops ?? [])];
     const key = () => `${id}/${page.rotation}/${zoom}/${box.offsetWidth}/${box.offsetHeight}/${gone}`;
     let wanted = key();
-    if (wanted === drawn) { await loadLines(page); drawMarks(); return; }
-    const mine = ++run;
+    const mine = ++run; // egy közben félbemaradt, más méretű kirajzolás már ne érjen ide
+    if (wanted === drawn) {
+      await loadLines(page);
+      if (mine !== run) return;
+      drawMarks();
+      sheet.ariaBusy = false;
+      return;
+    }
+    sheet.ariaBusy = true;
     const real = await pageSize(page);
     if (mine !== run) return;
     const view = viewSize(page.rotation, real);
@@ -192,9 +199,9 @@ export function createEditor({ pages, setMarks, rotate, remove, undo, canUndo, r
     scale = whole * ZOOMS[zoom];
     const canvas = await renderPage(page, page.rotation, () => scale * window.devicePixelRatio, gone);
     if (mine !== run) return;
-    drawn = wanted;
     await loadLines(page);
     if (mine !== run) return;
+    drawn = wanted;
     sheet.style.width = `${view.width * scale}px`;
     sheet.style.height = `${view.height * scale}px`;
     // Csak a lap képe cserélődik: a közben megkezdett szövegdoboz megmarad, a fókusszal együtt.
@@ -204,6 +211,7 @@ export function createEditor({ pages, setMarks, rotate, remove, undo, canUndo, r
     if (writing) styleArea();
     drawMarks();
     if (shown !== id) { box.scrollTop = 0; shown = id; }
+    sheet.ariaBusy = false;
   }
 
   // ---- szövegírás
