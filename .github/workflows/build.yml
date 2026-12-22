@@ -1,0 +1,56 @@
+name: Telepítők
+on: { push: }
+permissions: { contents: read }
+concurrency: { group: "${{ github.ref }}", cancel-in-progress: true }
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: Windows, exe: "release/win-unpacked/PDF Asztal.exe" }
+          - { os: macos-latest, name: Mac, exe: "release/mac-universal/PDF Asztal.app/Contents/MacOS/PDF Asztal" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npx electron-builder --publish never
+      - name: A kész program végigkattintása
+        shell: bash
+        run: PDF_ASZTAL_EXE="$PWD/${{ matrix.exe }}" npm run test:app
+      - name: Mac aláírás ellenőrzése
+        if: runner.os == 'macOS'
+        run: |
+          codesign --verify --deep --strict --verbose=2 "release/mac-universal/PDF Asztal.app"
+          lipo -archs "release/mac-universal/PDF Asztal.app/Contents/MacOS/PDF Asztal"
+          plutil -extract LSMinimumSystemVersion raw "release/mac-universal/PDF Asztal.app/Contents/Info.plist"
+      - run: ls -l release
+        shell: bash
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PDF-Asztal-${{ matrix.name }}
+          path: release/PDF-Asztal-*.*[eg]
+          if-no-files-found: error
+
+  # A main ágon minden új verziószám (package.json) új letölthető kiadás lesz.
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { path: files, merge-multiple: true }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          tag="v$(jq -r .version package.json)"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag már létezik"; exit 0; fi
+          gh release create "$tag" files/PDF-Asztal-Windows.exe files/PDF-Asztal-Mac.dmg \
+            --target "$GITHUB_SHA" --title "PDF Asztal ${tag#v}" --notes "Letöltés és telepítés: lásd a README-t."

@@ -1,0 +1,22 @@
+appId: hu.knadea.pdfasztal
+productName: PDF Asztal
+directories: { output: release, buildResources: assets }
+files: [dist/**, package.json]
+electronLanguages: [hu, en-US, en]
+npmRebuild: false
+icon: assets/icon.png
+win:
+  target: [{ target: nsis, arch: x64 }]
+  artifactName: PDF-Asztal-Windows.${ext}
+nsis:
+  # Egy kattintás, rendszergazdai jog nélkül
+  oneClick: true
+  perMachine: false
+mac:
+  target: [{ target: dmg, arch: universal }]
+  artifactName: PDF-Asztal-Mac.${ext}
+  category: public.app-category.productivity
+  # Fizetős Apple-tanúsítvány nélkül: helyi (ad hoc) aláírás, ez kell az Apple-processzoros gépekhez
+  identity: "-"
+  hardenedRuntime: false
+  notarize: false

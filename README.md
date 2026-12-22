@@ -1,0 +1,48 @@
+# PDF Asztal
+
+Egyszerű, magyar nyelvű PDF-szerkesztő Windowsra és Macre. Internet nélkül is működik: a fájlok nem hagyják el a számítógépet, és az eredetik nem változnak meg, hacsak mentéskor nem írja felül őket.
+
+![A PDF Asztal két megnyitott fájllal](docs/kepernyokep.png)
+
+## Letöltés
+
+| Géped | Letöltés |
+|---|---|
+| **Windows** 10 vagy 11 | [PDF-Asztal-Windows.exe](https://github.com/Knadea/pdf/releases/latest/download/PDF-Asztal-Windows.exe) |
+| **Mac** (Apple és Intel processzor) | [PDF-Asztal-Mac.dmg](https://github.com/Knadea/pdf/releases/latest/download/PDF-Asztal-Mac.dmg) |
+
+A programnak nincs fizetős fejlesztői tanúsítványa, ezért az első indításkor a rendszer rákérdez. Ezt csak egyszer kell megtenni.
+
+**Windows**
+1. Nyisd meg a letöltött fájlt.
+2. Ha megjelenik „A Windows megvédte a számítógépet” ablak: **További információ**, majd **Futtatás mindenképpen**.
+3. A program magától települ és elindul, az asztalra ikon kerül.
+
+**Mac**
+1. Nyisd meg a letöltött fájlt, és húzd a PDF Asztal ikont az Alkalmazások mappába.
+2. Indítsd el. A Mac azt írja, hogy nem tudja ellenőrizni; zárd be ezt az ablakot.
+3. **Rendszerbeállítások › Adatvédelem és biztonság**, görgess le, majd **Megnyitás mindenképp**.
+
+## Mit tud?
+
+- **Egyesítés:** húzz be több PDF-et vagy képet (JPG, PNG), a lapok egymás után jelennek meg.
+- **Átrendezés:** fogd meg a lapot, és húzd a helyére. Több kijelölt lap egyszerre is mozgatható.
+- **Törlés, forgatás, másolat, csere:** jelöld ki a lapokat, és válassz az alsó sávból.
+- **Szétszedés:** minden oldal külön fájlba, adott oldalszámonként vagy megadott részekre.
+- **Tömörítés:** két fokozat, mentés után látszik az új fájlméret.
+- **Szövegfelismerés (OCR):** a beszkennelt oldalak szövege kereshető és másolható lesz, magyarul és angolul.
+- Jelszóval védett PDF-et is megnyit, ha tudod a jelszót. A mentett új fájl már nem lesz jelszavas.
+
+Digitálisan aláírt PDF szerkesztése után az aláírás érvényét veszti, ezért az eredetit mindig őrizd meg.
+
+## Fejlesztőknek
+
+```
+npm ci
+npx install-electron   # csak helyi futtatáshoz
+npm start
+npm test               # egységtesztek
+npm run build && npm run test:app   # a teljes program végigkattintása
+```
+
+Új kiadáshoz emeld a verziót a `package.json`-ban, és tedd a `main` ágra: a GitHub Actions elkészíti a telepítőket, kipróbálja a kész programot Windowson és Macen, majd közzéteszi a kiadást.

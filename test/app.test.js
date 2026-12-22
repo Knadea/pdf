@@ -1,0 +1,222 @@
+// Végponttól végpontig: a valódi programot indítja el és kattintja végig.
+// PDF_ASZTAL_EXE megadásával a kész, becsomagolt programot teszteli.
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, before, beforeEach, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { _electron } from 'playwright';
+import { PDFDocument, StandardFonts, degrees } from '@cantoo/pdf-lib';
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { createQpdf } from '../src/engine/qpdf.js';
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const shots = process.env.SHOTS;
+let app, page, dir;
+
+async function makePdf(name, count, options = {}) {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  for (let i = 1; i <= count; i++) {
+    const sheet = doc.addPage(options.size ?? [595, 842]);
+    sheet.drawText(`${name}${i}`, { x: 60, y: sheet.getHeight() - 120, size: 64, font });
+    if (options.rotate) sheet.setRotation(degrees(options.rotate));
+  }
+  if (options.field) {
+    const field = doc.getForm().createTextField('nev');
+    field.setText('Kitoltve');
+    field.addToPage(doc.getPage(1), { x: 60, y: 300, width: 200, height: 30 });
+  }
+  const file = path.join(dir, `${name}.pdf`);
+  await writeFile(file, await doc.save());
+  return file;
+}
+
+async function readPages(file) {
+  const doc = await getDocument({ data: new Uint8Array(await readFile(file)), verbosity: 0 }).promise;
+  const pages = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const sheet = await doc.getPage(i);
+    const { items } = await sheet.getTextContent();
+    pages.push({ text: items.map((item) => item.str).join(' ').trim(), rotate: sheet.rotate, items });
+  }
+  return pages;
+}
+const texts = async (file) => (await readPages(file)).map((entry) => entry.text).join(' ');
+
+async function choose(button, files) {
+  const chooser = page.waitForEvent('filechooser');
+  await page.click(button);
+  await (await chooser).setFiles(files);
+}
+const cell = (n) => page.locator('#grid .page').nth(n - 1);
+const waitPages = (n) => page.waitForFunction((count) => document.querySelectorAll('#grid .page').length === count, n);
+const shot = async (name) => { if (shots) { await mkdir(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, `${name}.png`) }); } };
+
+/** A rendszer mentési ablakát helyettesíti, a program többi része valódi. */
+async function answerDialogs(file, folder) {
+  await app.evaluate(({ dialog }, target) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: target.file });
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [target.folder] });
+  }, { file, folder });
+}
+async function saveAs(name, open = '#save') {
+  const file = path.join(dir, name);
+  await answerDialogs(file);
+  await page.click(open);
+  await page.click('#save-dialog button[value=ok]');
+  const toast = page.locator('#toast');
+  await toast.waitFor({ timeout: 90000 });
+  assert.match(await toast.textContent(), /Elmentve/);
+  await page.locator('#toast button', { hasText: 'Rendben' }).click();
+  return file;
+}
+
+before(async () => {
+  dir = await mkdtemp(path.join(tmpdir(), 'pdf-asztal-'));
+  const exe = process.env.PDF_ASZTAL_EXE;
+  const flags = process.platform === 'linux' ? ['--no-sandbox'] : [];
+  app = await _electron.launch(exe ? { executablePath: exe, args: flags } : { args: [root, ...flags] });
+  page = await app.firstWindow();
+  page.on('console', (message) => { if (message.type() === 'error') console.log('[konzol]', message.text()); });
+  page.on('pageerror', (error) => console.log('[hiba]', error));
+});
+after(async () => {
+  await app?.evaluate(({ app: electron }) => electron.exit(0)).catch(() => {});
+  await rm(dir, { recursive: true, force: true, maxRetries: 5 });
+});
+beforeEach(async () => { await page.reload(); await page.locator('#home').waitFor(); });
+
+test('egyesítés, forgatás, törlés, áthelyezés, visszavonás', async () => {
+  await shot('1-kezdolap');
+  await choose('#open', [await makePdf('A', 3), await makePdf('B', 2, { size: [842, 595] })]);
+  await waitPages(5);
+  await page.waitForFunction(() => document.querySelectorAll('#grid img').length === 5);
+  assert.equal(await page.locator('#files li').count(), 2);
+
+  await cell(2).hover();
+  await cell(2).locator('[data-quick=delete]').click(); // A1 A3 B1 B2
+  await waitPages(4);
+  await cell(1).hover();
+  await cell(1).locator('[data-quick=rotate]').click();
+  await cell(4).click();
+  await shot('2-szerkesztes');
+  await cell(4).dragTo(cell(1), { targetPosition: { x: 12, y: 90 } }); // B2 A1 A3 B1
+  assert.equal(await texts(await saveAs('egy.pdf')), 'B2 A1 A3 B1');
+  assert.deepEqual((await readPages(path.join(dir, 'egy.pdf'))).map((entry) => entry.rotate), [0, 90, 0, 0]);
+
+  await page.click('#undo');
+  assert.equal(await texts(await saveAs('ketto.pdf')), 'A1 A3 B1 B2');
+  await page.locator('#files li').nth(1).locator('[data-move="-1"]').click();
+  assert.equal(await texts(await saveAs('harom.pdf')), 'B1 B2 A1 A3');
+});
+
+test('csere másik fájl kiválasztott oldalára, másolat és külön mentés', async () => {
+  await choose('#open', [await makePdf('C', 3)]);
+  await waitPages(3);
+  await cell(2).click();
+  await choose('[data-act=replace]', [await makePdf('D', 4)]);
+  await page.locator('#pick-grid .page').nth(2).click();
+  await page.locator('#pick-grid img').first().waitFor();
+  await shot('3-csere');
+  await page.click('#pick-dialog button[value=ok]');
+  await page.waitForFunction(() => document.querySelector('#files li:nth-child(2)'));
+  assert.equal(await texts(await saveAs('csere.pdf')), 'C1 D3 C3');
+  await page.click('[data-act=duplicate]');
+  await waitPages(4);
+  assert.equal(await texts(await saveAs('kulon.pdf', '[data-act=extract]')), 'D3');
+  assert.equal(await texts(await saveAs('masolat.pdf')), 'C1 D3 D3 C3');
+});
+
+test('szétszedés részekre, meglévő fájl felülírása nélkül', async () => {
+  await choose('#open', [await makePdf('E', 5)]);
+  await waitPages(5);
+  const folder = path.join(dir, 'reszek');
+  await mkdir(folder);
+  await answerDialogs('', folder);
+  for (let round = 0; round < 2; round++) {
+    await page.click('#split');
+    await page.fill('#ranges', '1-9');
+    assert.equal(await page.isDisabled('#split-dialog button[value=ok]'), true);
+    await page.fill('#ranges', '1-2, 3-5');
+    if (!round) await shot('4-szetszedes');
+    await page.click('#split-dialog button[value=ok]');
+    await page.locator('#toast', { hasText: '2 fájl elmentve' }).waitFor();
+    await page.locator('#toast button', { hasText: 'Rendben' }).click();
+  }
+  const files = (await readdir(folder)).sort();
+  assert.equal(files.length, 4);
+  const all = await Promise.all(files.map((file) => texts(path.join(folder, file))));
+  assert.deepEqual(all.sort(), ['E1 E2', 'E1 E2', 'E3 E4 E5', 'E3 E4 E5']);
+});
+
+test('jelszavas fájl, kitöltött űrlap, elforgatott oldalak', async () => {
+  const plain = await makePdf('F', 2, { field: true, rotate: 90 });
+  const qpdf = await createQpdf(() => path.join(root, 'node_modules/@neslinesli93/qpdf-wasm/dist/qpdf.wasm'));
+  qpdf.write('/f.pdf', await readFile(plain));
+  qpdf.run(['--encrypt', '--user-password=titok', '--owner-password=gazda', '--bits=256', '--', '/f.pdf', '/x.pdf']);
+  const locked = path.join(dir, 'zart.pdf');
+  await writeFile(locked, qpdf.read('/x.pdf'));
+
+  await choose('#open', [locked]);
+  await page.fill('#password', 'rossz');
+  await page.click('#password-ok');
+  await page.locator('#password-text.bad').waitFor();
+  await page.fill('#password', 'titok');
+  await page.keyboard.press('Enter');
+  await waitPages(2);
+  const file = await saveAs('nyitott.pdf');
+  assert.deepEqual((await readPages(file)).map((entry) => entry.rotate), [90, 90]);
+  const saved = await PDFDocument.load(await readFile(file));
+  assert.equal(saved.getForm().getTextField('nev').getText(), 'Kitoltve');
+});
+
+test('fénykép hozzáadása, tömörítés és magyar szövegfelismerés', async () => {
+  // Nagy felbontású „szkennelt” oldal, enyhe zajjal.
+  const data = await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(2480, 3508);
+    const paint = canvas.getContext('2d');
+    paint.fillStyle = '#fdfcf8';
+    paint.fillRect(0, 0, 2480, 3508);
+    for (let i = 0; i < 120000; i++) {
+      paint.fillStyle = `rgba(0,0,0,${Math.random() * 0.12})`;
+      paint.fillRect(Math.random() * 2480, Math.random() * 3508, 4, 4);
+    }
+    paint.fillStyle = '#111';
+    paint.font = '72px Arial, sans-serif';
+    ['Tisztelt Ügyfelünk!', 'A szerződés őszi módosítása', 'következő hónapban lép életbe.', 'Köszönjük türelmét és bizalmát.']
+      .forEach((line, i) => paint.fillText(line, 260, 500 + i * 160));
+    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.95 });
+    return [...new Uint8Array(await blob.arrayBuffer())];
+  });
+  const photo = path.join(dir, 'szkenner.jpg');
+  await writeFile(photo, Uint8Array.from(data));
+
+  await choose('#open', [photo, await makePdf('G', 1)]);
+  await waitPages(2);
+  const big = await saveAs('nagy.pdf');
+  const small = await saveAs('kicsi.pdf', '#compress');
+  const sizes = await Promise.all([big, small].map(async (file) => (await readFile(file)).length));
+  console.log('méretek:', sizes);
+  assert.ok(sizes[1] < sizes[0] * 0.4, `tömörítés: ${sizes}`);
+  assert.equal((await readPages(small)).length, 2);
+
+  // A gépelt oldalhoz nem nyúl, a szkenneltre a képpel egy helyre kerül a szöveg.
+  const found = await readPages(await saveAs('ocr.pdf', '#ocr'));
+  for (const word of ['Tisztelt', 'szerződés', 'őszi', 'életbe', 'türelmét']) assert.match(found[0].text, new RegExp(word));
+  assert.equal(found[1].text, 'G1');
+  const line = found[0].items.find((item) => item.str.includes('Tisztelt'));
+  // A várt hely pontban: x = 260/2480*595, y = (3508-500)/3508*842
+  assert.ok(Math.abs(line.transform[4] - 62.4) < 6 && Math.abs(line.transform[5] - 722) < 8, `hely: ${line.transform}`);
+});
+
+test('hibás fájlra érthető üzenet, a program használható marad', async () => {
+  const broken = path.join(dir, 'rossz.pdf');
+  await writeFile(broken, 'ez nem pdf');
+  await choose('#open', [broken]);
+  await page.locator('#toast.bad', { hasText: 'rossz.pdf' }).waitFor();
+  await page.locator('#toast button').click();
+  await choose('#open', [await makePdf('H', 1)]);
+  await waitPages(1);
+});

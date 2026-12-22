@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<title>PDF Asztal</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg hidden>
+  <defs>
+    <symbol id="i-add" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 11v6M9 14h6"/></symbol>
+    <symbol id="i-split" viewBox="0 0 24 24"><path d="M12 3v18" stroke-dasharray="3 3"/><path d="M8 6H4v12h4M16 6h4v12h-4"/></symbol>
+    <symbol id="i-shrink" viewBox="0 0 24 24"><path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5M9 9 3 3M15 9l6-6M9 15l-6 6M15 15l6 6"/></symbol>
+    <symbol id="i-text" viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 9h8M12 9v7"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M4 20h16"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="m16 5 4 4-4 4M20 9H10a6 6 0 0 0 0 12h3"/></symbol>
+    <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M20 4v6h-6M20 10a8 8 0 1 0 0 5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h11v11H9zM15 9V4H4v11h5"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24"><path d="M13 4H6v16h12v-7M12 12l8-8M15 4h5v5"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 14 6-6 6 6"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 10 6 6 6-6"/></symbol>
+    <symbol id="i-zoom" viewBox="0 0 24 24"><path d="M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13M15.500 15.500 21 21"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.500 5 5L19.500 7"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  </defs>
+</svg>
+
+<header id="toolbar" hidden>
+  <button id="add" class="tool"><svg><use href="#i-add"/></svg>Hozzáadás</button>
+  <button id="split" class="tool"><svg><use href="#i-split"/></svg>Szétszedés</button>
+  <button id="compress" class="tool"><svg><use href="#i-shrink"/></svg>Tömörítés</button>
+  <button id="ocr" class="tool"><svg><use href="#i-text"/></svg>Szövegfelismerés</button>
+  <span class="gap"></span>
+  <button id="undo" class="tool small" title="Visszavonás"><svg><use href="#i-undo"/></svg>Visszavonás</button>
+  <button id="redo" class="tool small" title="Visszavont lépés újra"><svg><use href="#i-redo"/></svg>Újra</button>
+  <button id="save" class="primary big"><svg><use href="#i-save"/></svg>Mentés</button>
+</header>
+
+<main>
+  <section id="home">
+    <div class="drop">
+      <div class="stack" aria-hidden="true"><i></i><i></i><i></i></div>
+      <h1>Húzza ide a PDF-eket vagy képeket</h1>
+      <p>Egyszerre többet is lehet, az oldalak egymás után jelennek meg.</p>
+      <button id="open" class="primary big">Fájlok kiválasztása</button>
+    </div>
+    <p class="promise">A fájlok nem hagyják el ezt a számítógépet, és az eredetik sem változnak meg.</p>
+  </section>
+
+  <section id="work" hidden>
+    <aside id="files"><h2>Fájlok</h2><ol></ol></aside>
+    <div id="scroll">
+      <div class="gridhead">
+        <p id="summary"></p>
+        <button id="select-all" class="link"></button>
+        <label class="size">Lapok mérete <input id="zoom" type="range" min="120" max="320" value="176"></label>
+      </div>
+      <div id="grid" role="list"></div>
+    </div>
+  </section>
+</main>
+
+<footer id="selection" hidden>
+  <strong id="selected"></strong>
+  <button data-act="back" title="Előrébb"><svg><use href="#i-left"/></svg>Előrébb</button>
+  <button data-act="forward" title="Hátrébb"><svg><use href="#i-right"/></svg>Hátrébb</button>
+  <button data-act="rotate"><svg><use href="#i-rotate"/></svg>Forgatás</button>
+  <button data-act="replace"><svg><use href="#i-swap"/></svg>Csere</button>
+  <button data-act="duplicate"><svg><use href="#i-copy"/></svg>Másolat</button>
+  <button data-act="extract"><svg><use href="#i-out"/></svg>Mentés külön</button>
+  <button data-act="delete" class="danger"><svg><use href="#i-trash"/></svg>Törlés</button>
+  <button data-act="clear" class="quiet" title="Kijelölés megszüntetése" aria-label="Kijelölés megszüntetése"><svg><use href="#i-close"/></svg></button>
+</footer>
+
+<dialog id="save-dialog">
+  <form method="dialog">
+    <h2></h2>
+    <fieldset id="quality">
+      <legend>Fájlméret</legend>
+      <label><input type="radio" name="level" value="" checked><span><b>Eredeti minőség</b>Nem változik semmi a képeken.</span></label>
+      <label><input type="radio" name="level" value="medium"><span><b>Kisebb fájl</b>E-mailhez és képernyőre, jól olvasható marad.</span></label>
+      <label><input type="radio" name="level" value="small"><span><b>Legkisebb fájl</b>A képek láthatóan romlanak.</span></label>
+    </fieldset>
+    <label class="check"><input type="checkbox" id="with-ocr"><span><b>Szövegfelismerés (magyar és angol)</b>A beszkennelt oldalak szövege kereshető és másolható lesz. Oldalanként néhány másodperc.</span></label>
+    <menu><button value="cancel" class="secondary">Mégse</button><button value="ok" class="primary">Tovább a mentéshez</button></menu>
+  </form>
+</dialog>
+
+<dialog id="split-dialog">
+  <form method="dialog">
+    <h2>Szétszedés több PDF-re</h2>
+    <fieldset>
+      <label><input type="radio" name="mode" value="each" checked><span><b>Minden oldal külön fájl</b></span></label>
+      <label><input type="radio" name="mode" value="every"><span><b>Ennyi oldalanként: <input type="number" id="every" min="1" value="2"></b></span></label>
+      <label><input type="radio" name="mode" value="ranges"><span><b>Megadott részekre</b>
+        <input type="text" id="ranges" placeholder="1-3, 4-7, 8" autocomplete="off" spellcheck="false"></span></label>
+    </fieldset>
+    <p id="split-result" role="status"></p>
+    <menu><button value="cancel" class="secondary">Mégse</button><button value="ok" class="primary">Mappa kiválasztása</button></menu>
+  </form>
+</dialog>
+
+<dialog id="pick-dialog">
+  <form method="dialog">
+    <h2>Melyik oldalak kerüljenek a helyére?</h2>
+    <div id="pick-grid"></div>
+    <menu><button value="cancel" class="secondary">Mégse</button><button value="ok" class="primary">Csere</button></menu>
+  </form>
+</dialog>
+
+<dialog id="password-dialog">
+  <form method="dialog">
+    <h2>Jelszóval védett fájl</h2>
+    <p id="password-text"></p>
+    <input type="password" id="password" aria-label="Jelszó" autocomplete="off">
+    <menu><button value="cancel" class="secondary" formnovalidate>Kihagyás</button><button value="ok" class="primary" id="password-ok">Megnyitás</button></menu>
+  </form>
+</dialog>
+
+<dialog id="view-dialog" aria-label="Oldal nagyban">
+  <div class="viewbar">
+    <button id="view-prev" class="secondary" aria-label="Előző oldal"><svg><use href="#i-left"/></svg></button>
+    <span id="view-label"></span>
+    <button id="view-next" class="secondary" aria-label="Következő oldal"><svg><use href="#i-right"/></svg></button>
+    <span class="gap"></span>
+    <button id="view-rotate" class="secondary"><svg><use href="#i-rotate"/></svg>Forgatás</button>
+    <button id="view-delete" class="secondary danger"><svg><use href="#i-trash"/></svg>Törlés</button>
+    <button id="view-close" class="primary">Bezárás</button>
+  </div>
+  <div id="view-page"></div>
+</dialog>
+
+<dialog id="progress-dialog">
+  <h2 id="progress-label">Dolgozom…</h2>
+  <progress id="progress" max="1"></progress>
+  <menu><button id="progress-cancel" class="secondary">Megszakítás</button></menu>
+</dialog>
+
+<div id="toast" role="status" hidden></div>
+<div id="drag-badge" aria-hidden="true"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
