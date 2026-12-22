@@ -673,6 +673,18 @@ test('űrlap kitöltése olvasás közben, a mezők a mentett fájlban is megmar
   await choose('#open', [source]);
   const field = (label) => page.locator('.leaf').first().locator(`.field[aria-label=${label}]`);
   await field('nev').waitFor();
+  // Egymást érő átméretezések után is csak egyszer szerepelhet minden mező és szövegréteg.
+  for (let i = 0; i < 12; i++) {
+    await page.evaluate(async (wait) => {
+      document.querySelector('#reader-in').click();
+      await new Promise((done) => { setTimeout(done, wait); });
+      document.querySelector('#reader-out').click();
+    }, i * 8);
+    await page.waitForTimeout(200);
+    assert.ok(await page.evaluate(() => [...document.querySelectorAll('.leaf')].every((leaf) => (
+      leaf.querySelectorAll('.field[aria-label=nev]').length < 2 && leaf.querySelectorAll('.textLayer').length < 2))));
+  }
+  await field('nev').waitFor();
   assert.equal(await page.isVisible('#form-hint'), true);
   assert.equal(await page.isVisible('#reader-save'), false);
   await field('nev').click();

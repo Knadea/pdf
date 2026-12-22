@@ -59,10 +59,11 @@ export function createReader({ pages, openLink, setField, typing, onForm }) {
   async function draw(view) {
     const { page, size } = view;
     const mine = scale;
+    const turn = view.turn = (view.turn ?? 0) + 1; // közben indult újabb kirajzolás után ez már ne tegyen rá semmit
     const full = viewSize(page.rotation, size);
     const sharp = Math.min(mine * window.devicePixelRatio, Math.sqrt(MAX_PIXELS / (full.width * full.height)));
     const canvas = await renderPage(page, page.rotation, () => sharp);
-    const gone = () => views.get(page.id) !== view || !view.near || !open;
+    const gone = () => view.turn !== turn || views.get(page.id) !== view || !view.near || !open;
     if (gone()) return;
     if (mine !== scale) { want(view); return; }
     if (view.drawn) view.layer?.cancel();
