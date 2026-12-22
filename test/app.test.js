@@ -43,6 +43,10 @@ async function readPages(file) {
   }
   return pages;
 }
+async function fontsOf(file) {
+  const doc = await PDFDocument.load(await readFile(file));
+  return doc.context.enumerateIndirectObjects().map(([, object]) => String(object)).filter((text) => text.includes('/BaseFont'));
+}
 const texts = async (file) => (await readPages(file)).map((entry) => entry.text).join(' ');
 
 async function choose(button, files) {
@@ -51,6 +55,14 @@ async function choose(button, files) {
   await (await chooser).setFiles(files);
 }
 const cell = (n) => page.locator('#grid .page').nth(n - 1);
+/** Szövegfelismerés a gombbal; visszaadja, mit mondott a program a végén. */
+async function recognize() {
+  await page.click('#ocr');
+  await page.locator('#ocr-dialog[open]').waitFor({ timeout: 90000 });
+  const text = await page.locator('#ocr-dialog').innerText();
+  await page.click('#ocr-dialog button[value=cancel]');
+  return text;
+}
 const waitPages = (n) => page.waitForFunction((count) => document.querySelectorAll('#grid .page').length === count, n);
 const shot = async (name) => { if (shots) { await mkdir(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, `${name}.png`) }); } };
 
@@ -204,12 +216,33 @@ test('fénykép hozzáadása, tömörítés és magyar szövegfelismerés', asyn
   assert.equal((await readPages(small)).length, 2);
 
   // A gépelt oldalhoz nem nyúl, a szkenneltre a képpel egy helyre kerül a szöveg.
-  const found = await readPages(await saveAs('ocr.pdf', '#ocr'));
+  assert.match(await recognize(), /1 beszkennelt oldalon 1\d szót ismertem fel[\s\S]*1 oldalon eleve valódi szöveg/);
+  const found = await readPages(await saveAs('ocr.pdf'));
   for (const word of ['Tisztelt', 'szerződés', 'őszi', 'életbe', 'türelmét']) assert.match(found[0].text, new RegExp(word));
   assert.equal(found[1].text, 'G1');
   const line = found[0].items.find((item) => item.str.includes('Tisztelt'));
   // A várt hely pontban: x = 260/2480*595, y = (3508-500)/3508*842
   assert.ok(Math.abs(line.transform[4] - 62.4) < 6 && Math.abs(line.transform[5] - 722) < 8, `hely: ${line.transform}`);
+
+  // Átírás a felismert lapon, majd a mentett fájlt újra megnyitva még egyszer.
+  const rewrite = async (n, text) => {
+    await cell(1).dblclick();
+    await page.locator('[data-line]').nth(n).click();
+    await page.locator('#writing').fill(text);
+    if (shots) await shot(`7-szkennelt-${n}`);
+    await page.click('#view-close');
+  };
+  await rewrite(0, 'Kedves Barátaink!');
+  const first = await saveAs('atirt.pdf');
+  assert.match((await readPages(first))[0].text, /őszi[\s\S]*Kedves Barátaink!/);
+  assert.doesNotMatch(await texts(first), /Tisztelt/);
+  await page.reload();
+  await choose('#open', [first]);
+  await waitPages(2);
+  await rewrite(0, 'Második javítás');
+  const second = await texts(await saveAs('atirt2.pdf'));
+  assert.match(second, /Második javítás/);
+  assert.match(second, /Kedves Barátaink!/);
 });
 
 test('szöveg, rajz, kiemelés a lapon, elforgatva is a helyén', async () => {
@@ -248,12 +281,12 @@ test('szöveg, rajz, kiemelés a lapon, elforgatva is a helyén', async () => {
   const [one, two] = await readPages(await saveAs('jelolt.pdf'));
   assert.match(one.text, /T1.*Árvíztűrő őszi.*második sor/);
   const text = one.items.find((item) => item.str.includes('Árvíztűrő'));
-  assert.ok(Math.abs(text.transform[4] - 297.5) < 3 && Math.abs(text.transform[5] - (421 - 14 * 0.905)) < 3, `hely: ${text.transform}`);
+  assert.ok(Math.abs(text.transform[4] - 297.5) < 3 && Math.abs(text.transform[5] - (421 - 14 * 0.9465)) < 3, `hely: ${text.transform}`);
   // 90 fokkal elforgatott lap: a nézet (0.25, 0.5) pontja a lapon alulról (0.25 magasság), balról a felénél van.
   assert.equal(two.rotate, 90);
   const turned = two.items.find((item) => item.str === 'forgatott').transform;
   assert.ok(Math.abs(turned[1]) > 10 && Math.abs(turned[0]) < 0.1, `irány: ${turned}`);
-  assert.ok(Math.abs(turned[4] - (297.5 + 14 * 0.905)) < 3 && Math.abs(turned[5] - 210.5) < 3, `hely: ${turned}`);
+  assert.ok(Math.abs(turned[4] - (297.5 + 14 * 0.9465)) < 3 && Math.abs(turned[5] - 210.5) < 3, `hely: ${turned}`);
 });
 
 test('a kitakart szöveg nem nyerhető vissza', async () => {
@@ -269,7 +302,8 @@ test('a kitakart szöveg nem nyerhető vissza', async () => {
   await page.mouse.up();
   await shot('6-kitakaras');
   await page.click('#view-close');
-  const file = await saveAs('takart.pdf', '#ocr'); // a szövegfelismerés sem hozhatja vissza
+  await recognize(); // a szövegfelismerés sem hozhatja vissza
+  const file = await saveAs('takart.pdf');
   const [one, two] = await readPages(file);
   assert.equal(one.text, '');
   assert.equal(two.text, 'TITKOS2');
@@ -279,6 +313,39 @@ test('a kitakart szöveg nem nyerhető vissza', async () => {
   const plain = Buffer.from(qpdf.read('/plain.pdf')).toString('latin1');
   assert.ok(plain.includes('(TITKOS2)'), 'a nem takart oldal szövege megvan');
   assert.ok(!plain.includes('TITKOS1'));
+});
+
+test('meglévő szöveg átírása, betűtípus, félkövér, dőlt, aláhúzott', async () => {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.TimesRoman);
+  const sheet = doc.addPage([595, 842]);
+  ['Elso sor marad', 'Regi osszeg: 1000 Ft', 'Harmadik sor marad'].forEach((line, i) => sheet.drawText(line, { x: 60, y: 700 - i * 20, size: 13, font }));
+  const source = path.join(dir, 'atirni.pdf');
+  await writeFile(source, await doc.save());
+  await choose('#open', [source]);
+  await waitPages(1);
+  await page.click('#edit');
+  await page.locator('[data-line]').nth(1).click();
+  const area = page.locator('#writing');
+  assert.equal(await area.inputValue(), 'Regi osszeg: 1000 Ft');
+  assert.equal(await page.inputValue('#font-family'), 'tinos');
+  await area.fill('Új összeg: 2500 Ft, őszi');
+  await page.selectOption('#font-family', 'carlito');
+  for (const style of ['bold', 'italic', 'underline']) await page.click(`[data-style=${style}]`);
+  await shot('8-atiras');
+  await page.click('#view-close');
+  await page.waitForFunction(() => document.querySelectorAll('#grid .paper svg').length === 1);
+  const file = await saveAs('atirva.pdf');
+  const [{ text, items }] = await readPages(file);
+  assert.match(text, /Elso sor marad/);
+  assert.match(text, /Harmadik sor marad/);
+  assert.doesNotMatch(text, /Regi|1000/);
+  const line = items.find((item) => item.str.includes('Új összeg: 2500 Ft, őszi'));
+  assert.ok(Math.abs(line.transform[4] - 60) < 1 && Math.abs(line.transform[5] - 680) < 1.5, `hely: ${line.transform}`);
+  assert.match(Buffer.from(await readFile(file)).toString('latin1') + JSON.stringify(await fontsOf(file)), /Carlito-?BoldItalic/);
+
+  await page.click('#undo');
+  assert.match(await texts(await saveAs('vissza.pdf')), /Regi osszeg: 1000 Ft/);
 });
 
 test('licencek a programban', async () => {

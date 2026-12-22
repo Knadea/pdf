@@ -1,24 +1,66 @@
-import fontkit from '@pdf-lib/fontkit';
+import fontkit from '@cantoo/fontkit';
 import {
-  LineCapStyle, LineJoinStyle, PDFDocument, PDFName, concatTransformationMatrix, lineTo, moveTo,
-  popGraphicsState, pushGraphicsState, rgb, setLineCap, setLineJoin, setLineWidth, setStrokingColor, stroke,
+  LineCapStyle, LineJoinStyle, PDFDocument, PDFName, TextRenderingMode, beginText, concatTransformationMatrix, endText,
+  lineTo, moveTo, popGraphicsState, pushGraphicsState, rgb, setCharacterSqueeze, setFontAndSize, setLineCap, setLineJoin,
+  setLineWidth, setStrokingColor, setTextMatrix, setTextRenderingMode, showText, stroke,
 } from '@cantoo/pdf-lib';
-import { ASCENT, HIGHLIGHT, LINE, layered, viewMatrix, viewSize } from '../marks.js';
+import { LINE, baseline, fontFile } from '../fonts.js';
+import { HIGHLIGHT, UNDERLINE, layered, viewMatrix, viewSize } from '../marks.js';
 
 const color = (hex) => rgb(...[1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255));
 
-/** Laponként egy átlátszó PDF-oldal a szövegekkel, kiemelésekkel, rajzokkal. */
-export async function drawMarks(pages, fontUrl) {
+/** A szög irányába fordított, visszatükrözött helyi koordináta-rendszer, hogy a betűk ne álljanak fejjel lefelé. */
+function turned(degrees, x, y) {
+  const angle = (-degrees * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  return concatTransformationMatrix(cos, sin, sin, -cos, x, y);
+}
+
+/**
+ * Laponként egy átlátszó PDF-oldal: a felismert szöveg láthatatlanul, majd az átírt sorok takarása,
+ * a szövegek, kiemelések, rajzok.
+ * @param pages [{size, rotation, marks, covers, words}]
+ */
+export async function drawMarks(pages, locate) {
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
-  let font = null;
-  let known = null;
-  for (const { marks, size, rotation } of pages) {
+  const fonts = new Map();
+  const fontFor = async (style) => {
+    const file = fontFile(style);
+    if (!fonts.has(file)) {
+      const bytes = await (await fetch(locate(file))).arrayBuffer();
+      const font = await doc.embedFont(bytes, { subset: true, features: { liga: false, clig: false, dlig: false } });
+      fonts.set(file, { font, known: new Set(font.getCharacterSet()) });
+    }
+    return fonts.get(file);
+  };
+  const printable = (text, known, missing) => (
+    [...text.replace(/\t/g, '    ')].map((char) => (known.has(char.codePointAt(0)) ? char : missing)).join(''));
+
+  for (const { size, rotation, marks = [], covers = [], words = [] } of pages) {
     const view = viewSize(rotation, size);
     const sheet = doc.addPage([view.width, view.height]);
     const [a, b, c, d, e, f] = viewMatrix(rotation, size);
     // A PDF függőleges tengelye felfelé mutat, ezért a nézetet tükrözzük.
     sheet.pushOperators(pushGraphicsState(), concatTransformationMatrix(a, -b, c, -d, e, view.height - f));
+
+    if (words.length) {
+      const { font, known } = await fontFor({ family: 'arimo' });
+      const key = sheet.node.newFontDictionary('Ocr', font.ref);
+      for (const word of words) {
+        const text = printable(word.text, known, '');
+        const natural = text && font.widthOfTextAtSize(text, word.size);
+        if (!natural) continue;
+        sheet.pushOperators(
+          pushGraphicsState(), turned(word.angle, ...word.at), beginText(), setTextRenderingMode(TextRenderingMode.Invisible),
+          setFontAndSize(key, word.size), setCharacterSqueeze((word.width / natural) * 100), setTextMatrix(1, 0, 0, 1, 0, 0),
+          showText(font.encodeText(`${text} `)), endText(), popGraphicsState(),
+        );
+      }
+    }
+    for (const cover of covers) {
+      sheet.drawRectangle({ x: cover.x, y: cover.y, width: cover.w, height: cover.h, color: color(cover.color) });
+    }
     for (const mark of layered(marks)) {
       if (mark.type === 'mark') {
         sheet.drawRectangle({
@@ -31,19 +73,21 @@ export async function drawMarks(pages, fontUrl) {
           setLineCap(LineCapStyle.Round), setLineJoin(LineJoinStyle.Round),
           moveTo(...first), ...(rest.length ? rest : [first]).map((point) => lineTo(...point)), stroke(), popGraphicsState(),
         );
-      } else if (mark.type === 'text') {
-        if (!font) {
-          // A fontkit részhalmaz-készítése ezzel a betűtípussal hibázik; a teljes is csak kb. 100 KB.
-          font = await doc.embedFont(await (await fetch(fontUrl)).arrayBuffer(), { subset: false });
-          known = new Set(font.getCharacterSet());
-        }
-        const angle = (-mark.angle * Math.PI) / 180;
-        const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
-        // Elforgatás a szöveg sarka körül, majd visszatükrözés, hogy a betűk ne álljanak fejjel lefelé.
-        sheet.pushOperators(pushGraphicsState(), concatTransformationMatrix(cos, sin, sin, -cos, mark.x, mark.y));
+      } else if (mark.type === 'text' && mark.text) {
+        const { font, known } = await fontFor(mark);
+        const ink = color(mark.color);
+        sheet.pushOperators(pushGraphicsState(), turned(mark.angle, mark.x, mark.y));
         mark.text.split('\n').forEach((line, i) => {
-          const text = [...line.replace(/\t/g, '    ')].map((char) => (known.has(char.codePointAt(0)) ? char : '?')).join('');
-          if (text) sheet.drawText(text, { x: 0, y: -mark.size * (ASCENT + i * LINE), size: mark.size, font, color: color(mark.color) });
+          const text = printable(line, known, '?');
+          if (!text) return;
+          const y = -mark.size * (baseline(mark.family) + i * LINE);
+          sheet.drawText(text, { x: 0, y, size: mark.size, font, color: ink });
+          if (mark.underline) {
+            sheet.drawRectangle({
+              x: 0, y: y - mark.size * UNDERLINE.drop, height: mark.size * UNDERLINE.thickness,
+              width: font.widthOfTextAtSize(text, mark.size), color: ink,
+            });
+          }
         });
         sheet.pushOperators(popGraphicsState());
       }

@@ -63,13 +63,17 @@ export function assemble(qpdf, files, pages, clean) {
   for (const index of order) qpdf.remove(`/in${index}.pdf`);
 }
 
-/** Az űrlapmezők és megjegyzések a lapba égetve, hogy a rájuk tett jelölés ne kerüljön alájuk. */
-export function flatten(qpdf, file, numbers) {
+/**
+ * Lapok kiemelése módosításra. `flat`: az űrlapmezők és megjegyzések a lapba égetve, hogy a rájuk tett
+ * jelölés ne kerüljön alájuk. `plain`: laponként egyetlen tartalom, a szöveg átírásához.
+ */
+export function pick(qpdf, file, numbers, { flat, plain }) {
   qpdf.write('/form.pdf', file.bytes);
   const password = file.password ? [`--password=${file.password}`] : [];
   qpdf.run([
     '--warning-exit-0', '--decrypt', '--remove-restrictions', ...password, '/form.pdf',
-    '--generate-appearances', '--flatten-annotations=all',
+    ...(flat ? ['--generate-appearances', '--flatten-annotations=all'] : []),
+    ...(plain ? ['--coalesce-contents', '--object-streams=disable'] : []),
     '--pages', '.', toRanges(numbers), '--', '/flat.pdf',
   ]);
   const bytes = qpdf.read('/flat.pdf');
@@ -87,15 +91,6 @@ export function overlay(qpdf, layer, numbers) {
   qpdf.remove('/layer.pdf');
   qpdf.write('/built.pdf', qpdf.read('/layered.pdf'));
   qpdf.remove('/layered.pdf');
-}
-
-export function joinLayers(qpdf, parts) {
-  parts.forEach((part, i) => qpdf.write(`/ocr${i}.pdf`, part));
-  qpdf.run(['--empty', '--pages', ...parts.flatMap((_, i) => [`/ocr${i}.pdf`, '1']), '--', '/joined.pdf']);
-  parts.forEach((_, i) => qpdf.remove(`/ocr${i}.pdf`));
-  const bytes = qpdf.read('/joined.pdf');
-  qpdf.remove('/joined.pdf');
-  return bytes;
 }
 
 const SMALL = ['--object-streams=generate', '--recompress-flate', '--compression-level=9'];

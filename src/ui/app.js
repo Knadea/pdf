@@ -1,6 +1,6 @@
 import { chunks, moveBefore, parseRanges } from './ranges.js';
-import { addSource, hasWidgets, pageSize, renderRedacted, sources, thumbnail } from './sources.js';
-import { marksToSvg } from '../marks.js';
+import { addSource, hasWidgets, isScan, pageSize, renderRedacted, sources, thumbnail } from './sources.js';
+import { covers, marksToSvg, overlaps } from '../marks.js';
 import { createEditor } from './editor.js';
 import { runJob } from './jobs.js';
 import { recognize } from './ocr.js';
@@ -138,6 +138,7 @@ function render() {
     const redrawn = cell.page?.marks !== page.marks;
     cell.page = page;
     cell.querySelector('.label').textContent = i + 1;
+    if (page.ocr) cell.querySelector('.label').insertAdjacentHTML('beforeend', '<span class="badge" title="A szöveg felismerve">szöveg</span>');
     if (cell === at) at = at.nextSibling;
     else grid.insertBefore(cell, at);
     if (fresh) observer.observe(cell);
@@ -175,7 +176,7 @@ function renderSelection() {
     cell.classList.toggle('on', on);
     const tick = cell.querySelector('.tick');
     tick.setAttribute('aria-checked', on);
-    tick.setAttribute('aria-label', `${cell.querySelector('.label').textContent}. oldal kijelölése`);
+    tick.setAttribute('aria-label', `${parseInt(cell.querySelector('.label').textContent, 10)}. oldal kijelölése`);
   }
   $('#selection').hidden = !selected.size;
   document.body.classList.toggle('selecting', selected.size > 0);
@@ -422,28 +423,77 @@ async function rasterize(page) {
   return blob;
 }
 
-/** A teljes feldolgozás: szövegfelismerés, összeállítás, tömörítés, szétszedés. */
-async function produce(list, { compress, ocr, ranges }, signal, show) {
-  const layers = ocr ? await recognize(list, signal, show) : [];
-  signal.throwIfAborted();
+/** Egy lap a feldolgozó háttérszál számára. */
+async function describe(page) {
+  const { file, number, rotation, marks = [], ocr } = page;
+  const boxes = marks.filter((mark) => mark.type === 'box');
+  const drawn = marks.filter((mark) => mark.type !== 'box');
+  const result = { file, number, rotation };
+  if (!marks.length && !ocr) return result;
+  result.size = await pageSize(page);
+  result.marks = drawn;
+  if (boxes.length) {
+    result.raster = await rasterize(page); // ezen már az átírt sorok helye is tiszta
+  } else {
+    const replaced = covers(marks);
+    result.covers = replaced.filter((area) => area.scan);
+    result.removals = replaced.filter((area) => area.rect);
+    result.flatten = marks.length > 0 && await hasWidgets(page);
+  }
+  // A felismert szöveg csak ott kell, ahol a lapon tényleg kép van; a kitakart és átírt szavak nélkül.
+  if (ocr && (boxes.length || await isScan(page))) {
+    const gone = [...boxes, ...covers(marks)];
+    result.words = ocr.lines.flatMap(({ words, size, angle }) => words
+      .filter((word) => !gone.some((area) => overlaps(word.area, area, boxes.includes(area) ? 2 : -1)))
+      .map((word) => ({ text: word.text, at: word.at, width: word.width, size, angle })));
+  }
+  return result;
+}
+
+/** A teljes feldolgozás: összeállítás, szövegek, tömörítés, szétszedés. */
+async function produce(list, { compress, ranges }, signal, show) {
   const used = new Set(list.map((page) => page.file));
   const files = sources.map((source, i) => (used.has(i) ? { blob: source.blob, password: source.password } : null));
   const ready = [];
-  for (const [i, { file, number, rotation, marks }] of list.entries()) {
+  for (const [i, page] of list.entries()) {
     signal.throwIfAborted();
-    const page = { file, number, rotation, marks: marks?.filter((mark) => mark.type !== 'box') };
-    if (marks?.length) {
-      show('Jelölések előkészítése…', i / list.length);
-      page.size = await pageSize(page);
-      if (page.marks.length < marks.length) page.raster = await rasterize(list[i]);
-      else page.flatten = await hasWidgets(page);
-    }
-    ready.push(page);
+    if (page.marks?.length) show('Jelölések előkészítése…', i / list.length);
+    ready.push(await describe(page));
   }
   signal.throwIfAborted();
-  const job = runJob('build', { files, layers, compress, ranges, pages: ready }, show);
+  const job = runJob('build', { files, compress, ranges, pages: ready }, show);
   signal.addEventListener('abort', job.cancel, { once: true });
-  return { outputs: await job.result, recognized: layers.length };
+  return job.result;
+}
+
+/** Szövegfelismerés a programban; a végén egyértelműen megmondja, mi lett az eredmény. */
+async function recognizeText(list) {
+  let result = null;
+  try {
+    result = await withProgress((signal, show) => recognize(list.filter((page) => !page.ocr), signal, show));
+  } catch (error) {
+    if (error?.name === 'AbortError') { toast('Megszakítva, nem történt szövegfelismerés.'); return; }
+    console.error(error);
+    toast('A szövegfelismerés nem sikerült. Próbálja újra kevesebb oldallal.', { bad: true });
+    return;
+  }
+  const { found, skipped } = result;
+  const already = list.filter((page) => page.ocr).length;
+  const good = [...found].filter(([, ocr]) => ocr.lines.length);
+  if (good.length) commit(pages.map((page) => (found.get(page.id)?.lines.length ? { ...page, ocr: found.get(page.id) } : page)));
+
+  const words = good.reduce((sum, [, ocr]) => sum + ocr.lines.reduce((n, line) => n + line.words.length, 0), 0);
+  const notes = [];
+  if (good.length) notes.push(`${good.length} beszkennelt oldalon ${words} szót ismertem fel. Mentés után kereshetők és másolhatók, a sorokat pedig már most átírhatja.`);
+  if (found.size > good.length) notes.push(`${found.size - good.length} beszkennelt oldalon nem találtam olvasható szöveget. Ha az oldal oldalra vagy fejjel lefelé áll, előbb forgassa el.`);
+  if (already) notes.push(`${already} oldalt már korábban felismertem.`);
+  if (skipped) notes.push(`${skipped} oldalon eleve valódi szöveg van, ott nem volt szükség felismerésre: ez is átírható.`);
+  const dialog = $('#ocr-dialog');
+  dialog.querySelector('h2').textContent = good.length ? 'Kész a szövegfelismerés' : 'Nem készült új szövegfelismerés';
+  $('#ocr-text').textContent = notes.join(' ');
+  if ($('#view-dialog').open) { editor.refresh(); if (good.length) return; }
+  const target = good[0]?.[0] ?? list[0].id;
+  if (await ask(dialog) && !$('#view-dialog').open) editor.open(target);
 }
 
 async function guarded(task) {
@@ -456,31 +506,27 @@ async function guarded(task) {
   }
 }
 
-async function save(title, list, { level = '', ocr = false, separate = false } = {}) {
+async function save(title, list, { level = '', separate = false } = {}) {
   const dialog = $('#save-dialog');
   dialog.querySelector('h2').textContent = title;
   dialog.querySelector(`input[name=level][value="${level}"]`).checked = true;
-  $('#with-ocr').checked = ocr;
   if (!await ask(dialog)) return;
   const compress = dialog.querySelector('input[name=level]:checked').value;
-  const withOcr = $('#with-ocr').checked;
 
   const token = await window.desktop.pickFile({ name: `${baseName(list)} - új.pdf`, source: sourcePath(list) });
   if (!token) return;
   await guarded(async () => {
     const snapshot = pages;
     // Kiemelt lapoknál külön rész készül, így nem marad benne az egész könyv tartalomjegyzéke.
-    const options = { compress, ocr: withOcr, ranges: separate ? [[1, list.length]] : undefined };
-    const { outputs: [bytes], recognized } = await withProgress((signal, show) => produce(list, options, signal, show));
+    const options = { compress, ranges: separate ? [[1, list.length]] : undefined };
+    const [bytes] = await withProgress((signal, show) => produce(list, options, signal, show));
     const result = await window.desktop.write(token, bytes);
     if (!result.ok) { toast(writeError(result.code), { bad: true }); return; }
     if (list === snapshot) {
       savedPages = snapshot;
       window.desktop.setDirty(pages !== savedPages);
     }
-    const notes = [`Elmentve: ${result.name} (${formatSize(bytes.length)}).`];
-    if (withOcr) notes.push(recognized ? `Felismert szöveg ${recognized} oldalon.` : 'Nem volt beszkennelt oldal, amin szöveget kellett volna felismerni.');
-    toast(notes.join(' '), {
+    toast(`Elmentve: ${result.name} (${formatSize(bytes.length)}).`, {
       actions: [['Megnyitás', () => window.desktop.openSaved(token)], ['Mappa', () => window.desktop.showSaved(token)]],
     });
   });
@@ -513,7 +559,7 @@ async function split() {
   const token = await window.desktop.pickFolder({ source: sourcePath(list) });
   if (!token) return;
   await guarded(async () => {
-    const { outputs } = await withProgress((signal, show) => produce(list, { ranges }, signal, show));
+    const outputs = await withProgress((signal, show) => produce(list, { ranges }, signal, show));
     const digits = String(list.length).length;
     const pad = (n) => String(n).padStart(digits, '0');
     for (const [i, [from, to]] of ranges.entries()) {
@@ -535,6 +581,7 @@ const editor = createEditor({
   remove: (id) => remove(new Set([id])),
   undo: () => timeTravel(past, future),
   canUndo: () => past.length > 0,
+  recognize: (id) => recognizeText(pages.filter((page) => page.id === id)),
 });
 
 /** A kijelölt, ennek híján az első látható lap megnyitása szerkesztésre. */
@@ -568,7 +615,7 @@ addTile.onclick = addFiles;
 $('#edit').onclick = editCurrent;
 $('#split').onclick = split;
 $('#compress').onclick = () => save('Tömörítés', pages, { level: 'medium' });
-$('#ocr').onclick = () => save('Szövegfelismerés', pages, { ocr: true });
+$('#ocr').onclick = () => recognizeText(selected.size ? pages.filter((page) => selected.has(page.id)) : pages);
 $('#save').onclick = () => save('Mentés', pages);
 $('#undo').onclick = () => timeTravel(past, future);
 $('#redo').onclick = () => timeTravel(future, past);

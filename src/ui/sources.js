@@ -1,7 +1,8 @@
 // A megnyitott fájlok kezelése: beolvasás, jelszó, bélyegképek.
 import * as pdfjs from 'pdfjs-dist';
-import { viewMatrix } from '../marks.js';
+import { covers, viewMatrix } from '../marks.js';
 import { runJob } from './jobs.js';
+import { pdfLines } from './lines.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = 'pdf.worker.mjs';
 
@@ -34,7 +35,7 @@ export async function addSource(file, askPassword) {
   let password = '';
   let skipped = false;
   const task = pdfjs.getDocument({
-    data: bytes, isEvalSupported: false, enableXfa: false,
+    data: bytes, isEvalSupported: false, enableXfa: false, fontExtraProperties: true,
     cMapUrl: url('cmaps/'), standardFontDataUrl: url('standard_fonts/'), wasmUrl: url('wasm/'), iccUrl: url('iccs/'),
   });
   task.onPassword = async (retry, reason) => {
@@ -52,7 +53,7 @@ export async function addSource(file, askPassword) {
   }
   sources.push({
     name: file.name, path: window.desktop?.pathOf(file) ?? '', blob, password, doc,
-    count: doc.numPages, color: COLORS[sources.length % COLORS.length], thumbs: new Map(),
+    count: doc.numPages, color: COLORS[sources.length % COLORS.length], thumbs: new Map(), texts: new Map(),
   });
   return { index: sources.length - 1, signed };
 }
@@ -70,16 +71,28 @@ export async function renderPage({ file, number }, rotation, fit) {
   return canvas;
 }
 
+/** A lap egy kis részlete erős nagyításban, a színek pontos kiolvasásához (forgatás nélkül). */
+export async function renderArea({ file, number }, { x, y, w, h }, scale) {
+  const page = await sources[file].doc.getPage(number);
+  const viewport = page.getViewport({ scale, offsetX: -x * scale, offsetY: -y * scale });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.ceil(w * scale));
+  canvas.height = Math.max(1, Math.ceil(h * scale));
+  await page.render({ canvas, viewport, background: '#fff' }).promise;
+  return canvas;
+}
+
 /** A lap mérete pontban, a felhasználói forgatás nélkül. */
 export async function pageSize({ file, number }) {
   const { width, height } = (await sources[file].doc.getPage(number)).getViewport({ scale: 1 });
   return { width, height };
 }
 
-/** A lap képe a kitakarásokkal együtt, egész képpontokra kifelé kerekítve. */
+/** A lap képe a kitakarásokkal és az átírt sorok nélkül, egész képpontokra kifelé kerekítve. */
 export async function renderRedacted(page, rotation, fit) {
   const canvas = await renderPage(page, rotation, fit);
-  const boxes = page.marks?.filter((mark) => mark.type === 'box') ?? [];
+  const marks = page.marks ?? [];
+  const boxes = [...marks.filter((mark) => mark.type === 'box'), ...covers(marks)];
   if (!boxes.length) return canvas;
   const size = await pageSize(page);
   const [a, b, c, d, e, f] = viewMatrix(rotation, size);
@@ -99,6 +112,13 @@ export async function renderRedacted(page, rotation, fit) {
 export async function hasWidgets({ file, number }) {
   const annotations = await (await sources[file].doc.getPage(number)).getAnnotations();
   return annotations.some((annotation) => annotation.subtype !== 'Link');
+}
+
+/** A lapon már meglévő szövegsorok (egyszer kiolvasva). */
+export async function pageText({ file, number }) {
+  const { texts, doc } = sources[file];
+  if (!texts.has(number)) texts.set(number, pdfLines(await doc.getPage(number), pdfjs.OPS));
+  return texts.get(number);
 }
 
 const IMAGE_OPS = ['paintImageXObject', 'paintInlineImageXObject', 'paintImageMaskXObject'].map((op) => pdfjs.OPS[op]);

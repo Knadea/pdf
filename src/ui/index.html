@@ -45,7 +45,7 @@
 
 <header id="toolbar" hidden>
   <button id="add" class="tool strong"><svg><use href="#i-add"/></svg>Fájlok hozzáadása</button>
-  <button id="edit" class="tool"><svg><use href="#i-pen"/></svg>Írás, kitakarás</button>
+  <button id="edit" class="tool"><svg><use href="#i-pen"/></svg>Szerkesztés</button>
   <button id="split" class="tool"><svg><use href="#i-split"/></svg>Szétszedés</button>
   <button id="compress" class="tool"><svg><use href="#i-shrink"/></svg>Tömörítés</button>
   <button id="ocr" class="tool"><svg><use href="#i-text"/></svg>Szövegfelismerés</button>
@@ -101,7 +101,6 @@
       <label><input type="radio" name="level" value="medium"><span><b>Kisebb fájl</b>E-mailhez és képernyőre, jól olvasható marad.</span></label>
       <label><input type="radio" name="level" value="small"><span><b>Legkisebb fájl</b>A képek láthatóan romlanak.</span></label>
     </fieldset>
-    <label class="check"><input type="checkbox" id="with-ocr"><span><b>Szövegfelismerés (magyar és angol)</b>A beszkennelt oldalak szövege kereshető és másolható lesz. Oldalanként néhány másodperc.</span></label>
     <menu><button value="cancel" class="secondary">Mégse</button><button value="ok" class="primary">Tovább a mentéshez</button></menu>
   </form>
 </dialog>
@@ -156,12 +155,26 @@
     <button class="tool" data-tool="box"><svg><use href="#i-box"/></svg>Kitakarás</button>
     <button class="tool" data-tool="mark"><svg><use href="#i-mark"/></svg>Kiemelés</button>
     <button class="tool" data-tool="pen"><svg><use href="#i-pen"/></svg>Rajz, aláírás</button>
+    <span id="edit-font">
+      <select id="font-family" aria-label="Betűtípus"></select>
+      <button data-style="bold" title="Félkövér" aria-label="Félkövér"><b>F</b></button>
+      <button data-style="italic" title="Dőlt" aria-label="Dőlt"><i>D</i></button>
+      <button data-style="underline" title="Aláhúzott" aria-label="Aláhúzott"><u>A</u></button>
+    </span>
     <span id="edit-colors"></span>
     <span id="edit-size"><button data-size="-1" aria-label="Kisebb"><svg><use href="#i-minus"/></svg></button><b></b><button data-size="1" aria-label="Nagyobb"><svg><use href="#i-plus"/></svg></button></span>
     <button id="mark-delete" class="secondary danger"><svg><use href="#i-trash"/></svg>Kijelölt elem törlése</button>
   </div>
-  <p id="edit-hint" role="status"></p>
+  <div id="edit-hint" role="status"><span></span><button id="edit-ocr" class="primary" hidden>Szöveg felismerése</button></div>
   <div id="view-page"><div id="view-sheet"></div></div>
+</dialog>
+
+<dialog id="ocr-dialog">
+  <form method="dialog">
+    <h2></h2>
+    <p id="ocr-text"></p>
+    <menu><button value="cancel" class="secondary">Bezárás</button><button value="ok" class="primary">Szöveg megnyitása átírásra</button></menu>
+  </form>
 </dialog>
 
 <dialog id="about-dialog">

@@ -1,4 +1,19 @@
-@font-face { font-family: Lap; src: url(standard_fonts/LiberationSans-Regular.ttf); }
+@font-face { font-family: Lap-arimo; font-weight: 400; font-style: normal; src: url(fonts/Arimo-Regular.ttf); }
+@font-face { font-family: Lap-arimo; font-weight: 400; font-style: italic; src: url(fonts/Arimo-RegularItalic.ttf); }
+@font-face { font-family: Lap-arimo; font-weight: 700; font-style: normal; src: url(fonts/Arimo-Bold.ttf); }
+@font-face { font-family: Lap-arimo; font-weight: 700; font-style: italic; src: url(fonts/Arimo-BoldItalic.ttf); }
+@font-face { font-family: Lap-tinos; font-weight: 400; font-style: normal; src: url(fonts/Tinos-Regular.ttf); }
+@font-face { font-family: Lap-tinos; font-weight: 400; font-style: italic; src: url(fonts/Tinos-RegularItalic.ttf); }
+@font-face { font-family: Lap-tinos; font-weight: 700; font-style: normal; src: url(fonts/Tinos-Bold.ttf); }
+@font-face { font-family: Lap-tinos; font-weight: 700; font-style: italic; src: url(fonts/Tinos-BoldItalic.ttf); }
+@font-face { font-family: Lap-carlito; font-weight: 400; font-style: normal; src: url(fonts/Carlito-Regular.ttf); }
+@font-face { font-family: Lap-carlito; font-weight: 400; font-style: italic; src: url(fonts/Carlito-RegularItalic.ttf); }
+@font-face { font-family: Lap-carlito; font-weight: 700; font-style: normal; src: url(fonts/Carlito-Bold.ttf); }
+@font-face { font-family: Lap-carlito; font-weight: 700; font-style: italic; src: url(fonts/Carlito-BoldItalic.ttf); }
+@font-face { font-family: Lap-cousine; font-weight: 400; font-style: normal; src: url(fonts/Cousine-Regular.ttf); }
+@font-face { font-family: Lap-cousine; font-weight: 400; font-style: italic; src: url(fonts/Cousine-RegularItalic.ttf); }
+@font-face { font-family: Lap-cousine; font-weight: 700; font-style: normal; src: url(fonts/Cousine-Bold.ttf); }
+@font-face { font-family: Lap-cousine; font-weight: 700; font-style: italic; src: url(fonts/Cousine-BoldItalic.ttf); }
 :root {
   --desk: #f3f1ec; --panel: #fffefb; --ink: #23302c; --soft: #5f6b66; --line: #dcd8ce;
   --accent: #0f6b56; --accent-dark: #0a5443; --tint: #dcefe8; --danger: #ae2f22;
@@ -124,10 +139,18 @@ menu { display: flex; justify-content: flex-end; gap: 10px; margin: 22px 0 0; pa
 #view-sheet[data-tool=text] { cursor: text; }
 #view-sheet:is([data-tool=box], [data-tool=mark], [data-tool=pen]) { cursor: crosshair; }
 #view-sheet[data-tool=move] [data-mark] { cursor: move; pointer-events: bounding-box; }
+#view-sheet .letters, .marks .letters { font-kerning: none; font-variant-ligatures: none; font-synthesis: none; }
+#view-sheet .line { fill: transparent; pointer-events: none; }
+#view-sheet[data-tool=text] .line { pointer-events: all; }
+#view-sheet[data-tool=text] .line:hover { fill: #0f6b5626; stroke: var(--accent); stroke-width: 1; vector-effect: non-scaling-stroke; }
 #view-sheet .frame { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; pointer-events: none; }
-#view-sheet textarea { position: absolute; margin: 0; padding: 0; border: 0; outline: 2px dashed var(--accent); outline-offset: 3px; background: #ffffffb0; font-family: Lap; line-height: 1.2; resize: none; overflow: hidden; white-space: pre; transform-origin: 0 0; user-select: text; }
+#view-sheet textarea { position: absolute; margin: 0; padding: 0; border: 0; outline: 2px dashed var(--accent); outline-offset: 3px; background: #ffffffb0; line-height: 1.2; font-kerning: none; font-variant-ligatures: none; font-synthesis: none; resize: none; overflow: hidden; white-space: pre; transform-origin: 0 0; user-select: text; }
 .viewbar .secondary { padding: 8px 12px; }
-#edit-tools { min-height: 60px; }
+#edit-tools { min-height: 60px; flex-wrap: wrap; }
+#edit-font { display: flex; align-items: center; gap: 4px; margin-left: 12px; }
+#edit-font select { font: inherit; padding: 7px 8px; min-height: 38px; border: 1px solid #aaa595; border-radius: 8px; background: #fff; color: inherit; }
+#edit-font button { width: 38px; height: 38px; border: 1px solid var(--line); font-size: 18px; font-family: Lap-tinos; }
+#edit-font button[aria-pressed=true] { background: var(--accent); color: #fff; }
 #edit-tools .tool { min-width: 84px; }
 #edit-tools .tool[aria-pressed=true] { background: var(--accent); color: #fff; }
 #edit-colors { display: flex; gap: 6px; margin-left: 12px; }
@@ -137,7 +160,8 @@ menu { display: flex; justify-content: flex-end; gap: 10px; margin: 22px 0 0; pa
 #edit-size button { width: 38px; height: 38px; border: 1px solid var(--line); }
 #edit-size b { min-width: 34px; text-align: center; }
 #mark-delete { margin-left: auto; }
-#edit-hint { color: var(--soft); font-size: 15px; }
+#edit-hint { color: var(--soft); font-size: 15px; display: flex; align-items: center; gap: 12px; min-height: 40px; }
+.badge { font-size: 12px; background: var(--tint); color: var(--accent-dark); border-radius: 5px; padding: 1px 6px; }
 .tool.strong { background: var(--tint); color: var(--accent-dark); font-weight: 600; min-width: 140px; }
 .tool.strong:hover { background: #c8e4da; }
 #add-tile { flex-direction: column; min-height: calc(var(--cell) * 1.300); margin: 10px 8px 46px; border: 2px dashed #b9b3a4; color: var(--accent-dark); font-weight: 600; }

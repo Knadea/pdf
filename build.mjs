@@ -24,6 +24,10 @@ const copies = [
   ...['cmaps', 'standard_fonts', 'iccs'].map((dir) => [`${modules}/pdfjs-dist/${dir}`, `${ui}/${dir}`]),
   ...['jbig2', 'openjpeg', 'qcms_bg'].map((file) => [`${modules}/pdfjs-dist/wasm/${file}.wasm`, `${ui}/wasm/${file}.wasm`]),
   [`${modules}/tesseract.js/dist/worker.min.js`, `${ui}/ocr/worker.js`],
+  [`${modules}/@embedpdf/pdfium/dist/pdfium.wasm`, `${ui}/pdfium.wasm`],
+  ...['Arimo', 'Tinos', 'Carlito', 'Cousine'].flatMap((name) => [
+    ['400Regular', 'Regular'], ['400Regular_Italic', 'RegularItalic'], ['700Bold', 'Bold'], ['700Bold_Italic', 'BoldItalic'],
+  ].map(([from, to]) => [`${modules}/@expo-google-fonts/${name.toLowerCase()}/${from}/${name}_${from}.ttf`, `${ui}/fonts/${name}-${to}.ttf`])),
   ...['', '-simd', '-relaxedsimd'].map((kind) => [
     `${modules}/tesseract.js-core/tesseract-core${kind}-lstm.wasm.js`, `${ui}/ocr/tesseract-core${kind}-lstm.wasm.js`,
   ]),
@@ -36,7 +40,7 @@ await Promise.all(copies.map(([from, to]) => cp(from, to, { recursive: true })))
 // A felhasznált nyílt forrású összetevők licencei: a repóban, a programban és a telepítő mellett is.
 const text = (file) => readFile(file, 'utf8');
 const packages = await Promise.all(
-  ['pdfjs-dist', '@cantoo/pdf-lib', '@pdf-lib/fontkit', 'tesseract.js', 'tesseract.js-core', '@neslinesli93/qpdf-wasm',
+  ['pdfjs-dist', '@cantoo/pdf-lib', '@cantoo/fontkit', '@embedpdf/pdfium', 'tesseract.js', 'tesseract.js-core', '@neslinesli93/qpdf-wasm',
     '@tesseract.js-data/hun', '@tesseract.js-data/eng', 'electron'].map(async (name) => {
     const { version, license } = JSON.parse(await text(`${modules}/${name}/package.json`));
     const file = (await readdir(`${modules}/${name}`)).find((entry) => /^licen[cs]e/i.test(entry));
@@ -44,6 +48,9 @@ const packages = await Promise.all(
   }),
 );
 const apache = packages.find(([title]) => title.startsWith('pdfjs-dist'))[1];
+const fonts = await Promise.all(['Arimo', 'Tinos', 'Carlito', 'Cousine'].map(async (name) => [
+  `${name} betűtípus (OFL-1.1)`, await text(`${modules}/@expo-google-fonts/${name.toLowerCase()}/LICENSE_FONT`),
+]));
 const bundled = await Promise.all([
   ['Liberation Sans betűtípus', 'standard_fonts/LICENSE_LIBERATION'], ['Foxit betűtípusok', 'standard_fonts/LICENSE_FOXIT'],
   ['OpenJPEG', 'wasm/LICENSE_OPENJPEG'], ['PDFium JBIG2', 'wasm/LICENSE_JBIG2'], ['QCMS', 'wasm/LICENSE_QCMS'],
@@ -55,6 +62,8 @@ const notices = [
   ...packages,
   ['qpdf 12, https://github.com/qpdf/qpdf (Apache-2.0)', apache],
   ['Tesseract OCR, https://github.com/tesseract-ocr/tesseract (Apache-2.0)', apache],
+  ['PDFium', await text(`${modules}/@embedpdf/pdfium/LICENSE.pdfium`)],
+  ...fonts,
   ...bundled,
   ['Chromium (az Electron része)', 'Az összetevőinek teljes listája és licencei: https://github.com/electron/electron/releases (LICENSES.chromium.html minden kiadás csomagjában).'],
 ].map(([title, body]) => `${title}\n\n${body.replaceAll('\r\n', '\n').trim()}\n`).join(`\n${'='.repeat(70)}\n\n`);

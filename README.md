@@ -34,12 +34,15 @@ Az 1.0-t és az 1.1-et még kézzel kell lecserélni: töltsd le és telepítsd 
 - **Egyesítés:** húzz be több PDF-et vagy képet (JPG, PNG), a lapok egymás után jelennek meg.
 - **Átrendezés:** fogd meg a lapot, és húzd a helyére. Több kijelölt lap egyszerre is mozgatható.
 - **Törlés, forgatás, másolat, csere:** jelöld ki a lapokat, és válassz az alsó sávból.
-- **Írás a lapra:** szöveg, kiemelés, szabadkézi rajz vagy aláírás.
+- **Szöveg átírása:** a Szerkesztés gomb után kattints egy meglévő sorra, és írd át. Beszkennelt lapon előbb a Szövegfelismerés kell.
+- **Írás a lapra:** új szöveg, választható betűtípussal, félkövéren, dőlten vagy aláhúzva; kiemelés, szabadkézi rajz vagy aláírás.
 - **Kitakarás:** a letakart rész a mentett fájlból végleg kikerül, nem lehet kimásolni. Az ilyen oldal képként kerül az új fájlba.
 - **Szétszedés:** minden oldal külön fájlba, adott oldalszámonként vagy megadott részekre.
 - **Tömörítés:** két fokozat, mentés után látszik az új fájlméret.
-- **Szövegfelismerés (OCR):** a beszkennelt oldalak szövege kereshető és másolható lesz, magyarul és angolul.
+- **Szövegfelismerés (OCR):** a beszkennelt oldalak szövege kereshető, másolható és átírható lesz, magyarul és angolul.
 - Jelszóval védett PDF-et is megnyit, ha tudod a jelszót. A mentett új fájl már nem lesz jelszavas.
+
+Az átírás soronként működik: a szöveg nem tördelődik át a következő sorba, és a PDF eredeti betűtípusa helyett a hozzá leghasonlóbb beépítettet kapja.
 
 Digitálisan aláírt PDF szerkesztése után az aláírás érvényét veszti, ezért az eredetit mindig őrizd meg.
 
