@@ -139,6 +139,9 @@
 <dialog id="save-dialog">
   <form method="dialog">
     <h2></h2>
+    <label id="format-row">Milyen fájl legyen?
+      <select id="format"><option value="pdf">PDF</option><option value="docx">Word (a Pages is megnyitja)</option><option value="jpg">Képek, laponként egy (JPG)</option><option value="png">Képek, laponként egy (PNG, nagyobb és élesebb)</option><option value="txt">Csak a szöveg (TXT)</option></select></label>
+    <p id="format-note" hidden></p>
     <fieldset id="quality">
       <legend>Fájlméret</legend>
       <label><input type="radio" name="level" value="" checked><span><b>Eredeti minőség</b>Nem változik semmi a képeken.</span></label>

@@ -230,6 +230,11 @@ body.selecting #toast { bottom: 106px; }
 .leaf .field.radio { border-radius: 50%; }
 #limit { width: 84px; padding: 4px 8px; margin: 0 4px; }
 #limit-unit { font: inherit; padding: 4px 6px; border: 1px solid #aaa595; border-radius: 8px; background: #fff; color: inherit; }
+#format-row[hidden] { display: none; }
+#format-row { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; }
+#format-row select { flex: 1; min-width: 0; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+#format-note { color: var(--soft); margin: 0 0 14px; }
+#lock[hidden] { display: none; }
 #lock { margin-top: 14px; display: grid; gap: 8px; }
 #lock label { display: flex; gap: 10px; align-items: center; }
 #lock-more { display: grid; gap: 6px; }

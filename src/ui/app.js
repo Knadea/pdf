@@ -9,6 +9,7 @@ import { adjustPhoto, findPaper } from './photo.js';
 import { ready, restamped, stampOf, stamped } from './stamps.js';
 import { fieldsOf, filled, withValue } from './forms.js';
 import { runJob } from './jobs.js';
+import { convert } from './export.js';
 import { recognize } from './ocr.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -599,8 +600,17 @@ function previewLimit() {
   $('#limit-note').classList.toggle('bad', bad);
   const lock = $('#lock-on').checked;
   $('#lock-more').hidden = !lock;
-  $('#save-dialog button[value=ok]').disabled = bad || (lock && !$('#lock-password').value);
+  const format = $('#format').value;
+  $('#quality').hidden = $('#lock').hidden = format !== 'pdf';
+  $('#format-note').hidden = format === 'pdf';
+  $('#format-note').textContent = FORMAT_NOTES[format] ?? '';
+  $('#save-dialog button[value=ok]').disabled = format === 'pdf' && (bad || (lock && !$('#lock-password').value));
 }
+const PICTURE_NOTE = 'Minden lapból külön kép készül, minden szerkesztéssel együtt.';
+const FORMAT_NOTES = {
+  docx: 'A szöveg a Wordben szabadon átírható. Az összetettebb elrendezés és a táblázatok kicsit eltérhetnek, a vízjel nem kerül át. Mac gépen a Pages is megnyitja: kattintson a fájlra jobb gombbal, majd Megnyitás ezzel › Pages.',
+  txt: 'Csak a szöveg marad meg, betűtípusok és képek nélkül.', jpg: PICTURE_NOTE, png: PICTURE_NOTE,
+};
 
 async function save(title, list, { level = '', separate = false } = {}) {
   const dialog = $('#save-dialog');
@@ -613,8 +623,12 @@ async function save(title, list, { level = '', separate = false } = {}) {
   $('#lock-on').checked = false;
   $('#lock-password').value = '';
   $('#lock-gone').hidden = !list.some((page) => sources[page.file].password);
+  $('#format').value = 'pdf';
+  $('#format-row').hidden = Boolean(level); // a Tömörítés gomb mindig PDF-et készít
   previewLimit();
   if (!await ask(dialog)) return;
+  const format = $('#format').value;
+  if (format !== 'pdf') { await exportAs(list, format); return; }
   const password = $('#lock-on').checked ? $('#lock-password').value : '';
   const chosen = dialog.querySelector('input[name=level]:checked').value;
   const compress = chosen === 'custom' ? readLimit(dialog.original) : chosen;
@@ -638,6 +652,36 @@ async function save(title, list, { level = '', separate = false } = {}) {
     }
     toast(`Elmentve: ${result.name} (${formatSize(bytes.length)}).`, {
       actions: [['Megnyitás', () => window.desktop.openSaved(token)], ['Mappa', () => window.desktop.showSaved(token)]],
+    });
+  });
+}
+
+/** Mentés Wordbe, képekbe vagy sima szövegbe. */
+async function exportAs(list, format) {
+  const many = list.length > 1 && (format === 'jpg' || format === 'png');
+  const target = { name: `${baseName(list)}.${format}`, source: sourcePath(list) };
+  const token = await (many ? window.desktop.pickFolder(target) : window.desktop.pickFile(target));
+  if (!token) return;
+  await guarded(async () => {
+    const files = await withProgress(async (signal, show) => {
+      let ready = list;
+      if (format === 'docx' || format === 'txt') {
+        // A beszkennelt lapokról is kell a szöveg.
+        const { found } = await recognize(list.filter((page) => !page.ocr), signal, show);
+        ready = list.map((page) => (found.get(page.id)?.lines.length ? { ...page, ocr: found.get(page.id) } : page));
+      }
+      const [pdf] = await produce(ready, { ranges: [[1, ready.length]] }, signal, show);
+      return convert(pdf, format, signal, show);
+    });
+    const digits = String(files.length).length;
+    let saved;
+    for (const [i, bytes] of files.entries()) {
+      saved = await window.desktop.write(token, bytes, many ? `${baseName(list)} - ${String(i + 1).padStart(digits, '0')}. oldal.${format}` : undefined);
+      if (!saved.ok) { toast(`${writeError(saved.code)}${i ? ` ${i} fájl készült el.` : ''}`, { bad: true }); return; }
+    }
+    const folder = ['Mappa', () => window.desktop.showSaved(token)];
+    toast(many ? `Elmentve: ${files.length} kép.` : `Elmentve: ${saved.name} (${formatSize(files[0].length)}).`, {
+      actions: many ? [folder] : [['Megnyitás', () => window.desktop.openSaved(token)], folder],
     });
   });
 }

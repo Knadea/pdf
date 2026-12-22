@@ -51,7 +51,7 @@ for (const face of FACES) {
 // A felhasznált nyílt forrású összetevők licencei: a repóban, a programban és a telepítő mellett is.
 const text = (file) => readFile(file, 'utf8');
 const packages = await Promise.all(
-  ['pdfjs-dist', '@cantoo/pdf-lib', '@cantoo/fontkit', '@embedpdf/pdfium', 'tesseract.js', 'tesseract.js-core', '@neslinesli93/qpdf-wasm',
+  ['pdfjs-dist', '@cantoo/pdf-lib', '@cantoo/fontkit', '@embedpdf/pdfium', 'fflate', 'tesseract.js', 'tesseract.js-core', '@neslinesli93/qpdf-wasm',
     '@tesseract.js-data/hun', '@tesseract.js-data/eng', 'electron'].map(async (name) => {
     const { version, license } = JSON.parse(await text(`${modules}/${name}/package.json`));
     const file = (await readdir(`${modules}/${name}`)).find((entry) => /^licen[cs]e/i.test(entry));

@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from 'playwright';
+import { strFromU8, unzipSync } from 'fflate';
 import fontkit from '@cantoo/fontkit';
 import { PDFDocument, PDFName, PDFString, StandardFonts, TextRenderingMode, degrees, rgb, setTextRenderingMode } from '@cantoo/pdf-lib';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
@@ -850,6 +851,94 @@ test('oldalszám, vízjel és jelszó', async () => {
   await page.uncheck('#watermark-on');
   await page.click('#stamp-dialog button[value=ok]');
   assert.equal((await texts(await saveAs('tiszta.pdf'))).trim(), 'N2 N3');
+});
+
+/** Egy kis valódi irat: cím, tördelt bekezdés, táblázat, kép, a második lapon két hasáb, a harmadikon beszkennelt szöveg. */
+async function makeLetter() {
+  const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+  const fontAt = async (name) => doc.embedFont(await readFile(path.join(root, 'dist/ui/fonts', name)), { subset: true });
+  const [regular, bold] = [await fontAt('Arimo-400.ttf'), await fontAt('Arimo-700.ttf')];
+  const wrap = (sheet, text, { x, y, width, size = 11 }) => {
+    let line = '';
+    for (const word of text.split(' ')) {
+      if (regular.widthOfTextAtSize(`${line} ${word}`, size) > width) { sheet.drawText(line, { x, y, size, font: regular }); y -= size * 1.35; line = word; }
+      else line = line ? `${line} ${word}` : word;
+    }
+    sheet.drawText(line, { x, y, size, font: regular });
+    return y;
+  };
+  const story = 'Az őszi túra szombaton reggel nyolckor indul a főtérről, és estére mindenki hazaér. Kérjük, hogy a résztvevők hozzanak magukkal meleg ruhát, esőkabátot és elegendő innivalót, mert az út hosszú.';
+  const first = doc.addPage([595, 842]);
+  first.drawText('Meghívó a túrára', { x: (595 - bold.widthOfTextAtSize('Meghívó a túrára', 22)) / 2, y: 760, size: 22, font: bold });
+  let y = wrap(first, story, { x: 70, y: 715, width: 455 });
+  first.drawText('Fontos: ', { x: 70, y: y - 30, size: 11, font: bold, color: rgb(0.8, 0.1, 0.1) });
+  first.drawText('jelentkezni péntekig lehet.', { x: 70 + bold.widthOfTextAtSize('Fontos: ', 11), y: y - 30, size: 11, font: regular });
+  y -= 70;
+  [['Tétel', 'Darab', 'Ár'], ['Buszjegy', '2', '1 200 Ft'], ['Ebéd', '1', '3 500 Ft']].forEach((row, i) => {
+    row.forEach((text, k) => {
+      first.drawRectangle({ x: 70 + k * 150, y: y - i * 22 - 7, width: 150, height: 22, borderWidth: 1, borderColor: rgb(0.4, 0.4, 0.4) });
+      first.drawText(text, { x: 76 + k * 150, y: y - i * 22, size: 11, font: i ? regular : bold });
+    });
+  });
+  first.drawEllipse({ x: 297, y: 380, xScale: 90, yScale: 60, color: rgb(0.2, 0.5, 0.4) });
+  const second = doc.addPage([595, 842]);
+  wrap(second, `Balra kezdődik. ${story}`, { x: 60, y: 760, width: 225 });
+  wrap(second, `Jobbra folytatódik. ${story}`, { x: 315, y: 760, width: 225 });
+  const paper = await page.evaluate(() => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 1240, height: 1754 });
+    const pen = canvas.getContext('2d');
+    pen.fillStyle = '#fff'; pen.fillRect(0, 0, 1240, 1754);
+    pen.fillStyle = '#111'; pen.font = '44px Lap-arimo';
+    pen.fillText('Beszkennelt nyugta a boltból', 150, 250);
+    return canvas.toDataURL('image/png');
+  });
+  doc.addPage([595, 842]).drawImage(await doc.embedPng(paper), { x: 0, y: 0, width: 595, height: 842 });
+  const file = path.join(dir, 'Túra meghívó.pdf');
+  await writeFile(file, await doc.save());
+  return file;
+}
+
+test('mentés Wordbe, képekbe és sima szövegbe', async () => {
+  await choose('#open', [await makeLetter()]);
+  await waitPages(3);
+  const exportTo = async (format, file, folder) => {
+    await answerDialogs(file, folder);
+    await page.click('#save');
+    await page.selectOption('#format', format);
+    assert.equal(await page.isVisible('#quality'), false);
+    await shot('19-export');
+    await page.click('#save-dialog button[value=ok]');
+    await page.locator('#toast', { hasText: 'Elmentve' }).waitFor({ timeout: 90000 });
+    await page.locator('#toast button', { hasText: 'Rendben' }).click();
+  };
+  const word = path.join(dir, 'meghívó.docx');
+  await exportTo('docx', word);
+  if (shots) await writeFile(path.join(shots, 'export.docx'), await readFile(word));
+  const files = unzipSync(await readFile(word));
+  const xml = strFromU8(files['word/document.xml']);
+  const paragraphs = [...xml.matchAll(/<w:p>.*?<\/w:p>/gs)].map(([part]) => ({ part, text: [...part.matchAll(/<w:t [^>]*>([^<]*)|<w:tab\/>/g)].map((match) => match[1] ?? '\t').join('') }));
+  const words = paragraphs.map(({ text }) => text);
+  assert.equal(words[0], 'Meghívó a túrára');
+  assert.match(paragraphs[0].part, /<w:jc w:val="center"\/>.*<w:b\/>/s);
+  assert.match(words[1], /^Az őszi túra .* mert az út hosszú\.$/); // a tördelt sorok egy bekezdés
+  assert.ok(words.includes('Fontos: jelentkezni péntekig lehet.'));
+  assert.ok(words.includes('Buszjegy\t2\t1 200 Ft'));
+  const left = words.findIndex((text) => /^Balra kezdődik\. .* hosszú\.$/.test(text));
+  assert.ok(left > 0 && /^Jobbra folytatódik\. .* hosszú\.$/.test(words[left + 1]), words.join('|'));
+  assert.match(words.at(-1), /Beszkennelt nyugta a boltból/); // felismerés külön gomb nélkül is
+  assert.ok(Object.keys(files).filter((name) => name.startsWith('word/media/')).length >= 2);
+
+  const text = path.join(dir, 'meghívó.txt');
+  await exportTo('txt', text);
+  assert.match(await readFile(text, 'utf8'), /^\ufeffMeghívó a túrára\r\nAz őszi[\s\S]*Ebéd\t1\t3 500 Ft[\s\S]*Beszkennelt nyugta/);
+
+  const folder = path.join(dir, 'kepek');
+  await mkdir(folder);
+  await exportTo('jpg', undefined, folder);
+  assert.deepEqual((await readdir(folder)).map((name) => name.normalize('NFC')).sort(), [1, 2, 3].map((n) => `Túra meghívó - ${n}. oldal.jpg`));
+  const [sample] = await readdir(folder);
+  assert.deepEqual([...(await readFile(path.join(folder, sample))).subarray(0, 2)], [0xff, 0xd8]);
 });
 
 test('licencek a programban', async () => {

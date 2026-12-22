@@ -159,10 +159,12 @@ function handle(channel, fn) {
 const safeName = (name) => path.basename(String(name)).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_');
 const startDir = (source) => (source ? path.dirname(String(source)) : app.getPath('documents'));
 
+const KINDS = { pdf: 'PDF-dokumentum', docx: 'Word-dokumentum', jpg: 'Kép', png: 'Kép', txt: 'Szöveg' };
 handle('pick-file', async ({ win, state }, { name, source }) => {
+  const kind = Object.keys(KINDS).find((extension) => String(name).endsWith(`.${extension}`)) ?? 'pdf';
   const result = await dialog.showSaveDialog(win, {
     title: 'Mentés', buttonLabel: 'Mentés', defaultPath: path.join(startDir(source), safeName(name)),
-    filters: [{ name: 'PDF-dokumentum', extensions: ['pdf'] }],
+    filters: [{ name: KINDS[kind], extensions: [kind] }],
   });
   if (result.canceled || !result.filePath) return null;
   return remember(state, { kind: 'file', path: result.filePath });

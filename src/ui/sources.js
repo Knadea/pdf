@@ -24,6 +24,11 @@ function hasSignature(bytes) {
   return false;
 }
 
+export const openPdf = (data) => pdfjs.getDocument({
+  data, isEvalSupported: false, enableXfa: false, fontExtraProperties: true,
+  cMapUrl: url('cmaps/'), standardFontDataUrl: url('standard_fonts/'), wasmUrl: url('wasm/'), iccUrl: url('iccs/'),
+});
+
 /** @returns {Promise<{index:number, signed:boolean}|null>} null, ha a felhasználó kihagyta a jelszót */
 export async function addSource(file, askPassword) {
   let bytes = new Uint8Array(await file.arrayBuffer());
@@ -36,10 +41,7 @@ export async function addSource(file, askPassword) {
 
   let password = '';
   let skipped = false;
-  const task = pdfjs.getDocument({
-    data: bytes, isEvalSupported: false, enableXfa: false, fontExtraProperties: true,
-    cMapUrl: url('cmaps/'), standardFontDataUrl: url('standard_fonts/'), wasmUrl: url('wasm/'), iccUrl: url('iccs/'),
-  });
+  const task = openPdf(bytes);
   task.onPassword = async (retry, reason) => {
     const answer = await askPassword(file.name, reason === pdfjs.PasswordResponses.INCORRECT_PASSWORD);
     if (answer === null) { skipped = true; task.destroy(); return; }

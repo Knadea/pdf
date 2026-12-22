@@ -55,6 +55,7 @@ Az 1.0-t és az 1.1-et még kézzel kell lecserélni: töltsd le és telepítsd 
 - **Szétszedés:** minden oldal külön fájlba, adott oldalszámonként vagy megadott részekre.
 - **Fotóból szép PDF:** ha lefotózott papírt nyitsz meg, a program megkeresi a lapot, kiegyenesíti, levágja a szélét és kivilágosítja. A sarkokat kézzel is igazíthatod.
 - **Oldalszám és vízjel:** minden lapra egyszerre, több elrendezésben. Átrendezéskor a számok maguktól igazodnak.
+- **Mentés Wordbe, képekbe, szövegbe:** a Mentés ablakban választható: PDF, Word, képek (JPG vagy PNG, laponként egy) vagy sima szöveg. A Wordben a szöveg szabadon átírható, a beszkennelt lapoké is; az összetettebb elrendezés és a táblázatok kicsit eltérhetnek. Macen a Pages is megnyitja a Word-fájlt: jobb gomb a fájlon, majd **Megnyitás ezzel › Pages**.
 - **Jelszó:** mentéskor jelszót adhatsz a fájlnak. Jelszavas fájlt megnyitva és újra elmentve a jelszó le is vehető.
 - **Tömörítés:** két fokozat, vagy megadhatod, legfeljebb mekkora legyen a fájl (KB vagy MB). Mentés után látszik az új méret.
 - **Szövegfelismerés (OCR):** a beszkennelt oldalak szövege kereshető, másolható és átírható lesz, magyarul és angolul.
