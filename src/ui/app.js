@@ -547,6 +547,16 @@ function editCurrent() {
 
 // ---------------------------------------------------------------- események
 const addFiles = async () => insertFiles(await chooseFiles());
+window.desktop.onUpdate(({ version, manual }) => {
+  $('#update span').textContent = manual
+    ? `Letöltöttem az új verziót (${version}). Megnyitás után húzza a PDF Asztal ikont az Alkalmazások mappába.`
+    : `Letöltöttem az új verziót (${version}). Kilépéskor magától települ, vagy most is frissíthet.`;
+  $('#update-now').textContent = manual ? 'Telepítő megnyitása' : 'Frissítés most';
+  $('#update').hidden = false;
+});
+$('#update-now').onclick = () => window.desktop.updateNow();
+$('#update-later').onclick = () => { $('#update').hidden = true; };
+window.desktop.version().then((version) => { $('#version').textContent = `${version} verzió.`; });
 $('#open').onclick = addFiles;
 $('#about').onclick = async () => {
   const texts = await Promise.all(['LICENSE.txt', 'LICENCEK.txt'].map(async (file) => (await fetch(file)).text()));

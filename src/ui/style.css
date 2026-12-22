@@ -154,3 +154,6 @@ body.selecting #toast { bottom: 106px; }
 @media (max-width: 1040px) { #files { width: 180px; } .tool { min-width: 78px; } #selection button { min-width: 56px; padding: 6px; } }
 #about-dialog { width: min(760px, 92vw); }
 #licenses { height: 46vh; overflow: auto; white-space: pre-wrap; font-size: 13px; background: var(--desk); padding: 12px; border-radius: 8px; user-select: text; }
+#update { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: #f8e7bd; border-bottom: 1px solid #e2c98a; }
+#update span { flex: 1; }
+#update button { padding: 6px 16px; min-height: 40px; }

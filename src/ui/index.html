@@ -37,6 +37,12 @@
   </defs>
 </svg>
 
+<div id="update" role="status" hidden>
+  <span></span>
+  <button id="update-now" class="primary"></button>
+  <button id="update-later" class="secondary">Később</button>
+</div>
+
 <header id="toolbar" hidden>
   <button id="add" class="tool strong"><svg><use href="#i-add"/></svg>Fájlok hozzáadása</button>
   <button id="edit" class="tool"><svg><use href="#i-pen"/></svg>Írás, kitakarás</button>
@@ -161,7 +167,7 @@
 <dialog id="about-dialog">
   <form method="dialog">
     <h2>PDF Asztal</h2>
-    <p>Copyright © 2026 Knadea. Minden jog fenntartva.</p>
+    <p><span id="version"></span> Copyright © 2026 Knadea. Minden jog fenntartva.</p>
     <pre id="licenses" tabindex="0"></pre>
     <menu><button value="ok" class="primary">Bezárás</button></menu>
   </form>

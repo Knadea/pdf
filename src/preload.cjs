@@ -7,5 +7,8 @@ contextBridge.exposeInMainWorld('desktop', {
   write: (token, bytes, name) => ipcRenderer.invoke('write', token, bytes, name),
   openSaved: (token) => ipcRenderer.invoke('open-saved', token),
   showSaved: (token) => ipcRenderer.invoke('show-saved', token),
+  version: () => ipcRenderer.invoke('version'),
+  onUpdate: (callback) => ipcRenderer.on('update-ready', (_event, update) => callback(update)),
+  updateNow: () => ipcRenderer.invoke('update-now'),
   setDirty: (value) => ipcRenderer.invoke('set-dirty', value),
 });

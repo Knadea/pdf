@@ -1,6 +1,6 @@
 # PDF Asztal
 
-Egyszerű, magyar nyelvű PDF-szerkesztő Windowsra és Macre. Internet nélkül is működik: a fájlok nem hagyják el a számítógépet, és az eredetik nem változnak meg, hacsak mentéskor nem írja felül őket.
+Egyszerű, magyar nyelvű PDF-szerkesztő Windowsra és Macre. Internet nélkül is működik: a fájljaid nem hagyják el a számítógépet, és az eredetik nem változnak meg, hacsak mentéskor nem írja felül őket.
 
 ![A PDF Asztal két megnyitott fájllal](docs/kepernyokep.png)
 
@@ -22,6 +22,12 @@ A programnak nincs fizetős fejlesztői tanúsítványa, ezért az első indít�
 1. Nyisd meg a letöltött fájlt, és húzd a PDF Asztal ikont az Alkalmazások mappába.
 2. Indítsd el. A Mac azt írja, hogy nem tudja ellenőrizni; zárd be ezt az ablakot.
 3. **Rendszerbeállítások › Adatvédelem és biztonság**, görgess le, majd **Megnyitás mindenképp**.
+
+## Frissítés
+
+Az 1.2-es verziótól a program induláskor megnézi, van-e újabb kiadás. Ha van, a háttérben letölti, és kilépéskor magától telepíti, vagy a **Frissítés most** gombra azonnal. Ez az egyetlen dolog, amihez az internetet használja: a GitHubról tölt le, a fájljaidból semmit nem küld el. Internet nélkül ugyanúgy elindul.
+
+Az 1.0-t és az 1.1-et még kézzel kell lecserélni: töltsd le és telepítsd az újat ugyanúgy, mint először.
 
 ## Mit tud?
 

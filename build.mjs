@@ -15,6 +15,7 @@ await build({
 
 const copies = [
   ['src/main.cjs', 'dist/main.cjs'],
+  ['src/updater.cjs', 'dist/updater.cjs'],
   ['src/preload.cjs', 'dist/preload.cjs'],
   ['src/ui/index.html', `${ui}/index.html`],
   ['src/ui/style.css', `${ui}/style.css`],

@@ -4,6 +4,7 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, session, shell } = 
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const updater = require('./updater.cjs');
 
 const ROOT = path.join(__dirname, 'ui');
 const ORIGIN = 'app://asztal';
@@ -60,7 +61,10 @@ function createWindow() {
       message: 'Van még el nem mentett munkája.',
       detail: 'Ha most kilép, a változtatások elvesznek. Az eredeti fájlok nem sérülnek.',
     });
-    if (choice === 0) event.preventDefault();
+    if (choice === 0) {
+      event.preventDefault();
+      updater.cancelRelaunch();
+    }
   });
   win.on('closed', () => { win = null; targets.clear(); });
   win.loadURL(`${ORIGIN}/index.html`);
@@ -159,6 +163,8 @@ handle('show-saved', (token) => {
   const target = targets.get(token);
   if (target?.last) shell.showItemInFolder(target.last);
 });
+handle('version', () => app.getVersion());
+handle('update-now', () => updater.installNow());
 handle('set-dirty', (value) => { dirty = Boolean(value); });
 
 if (!app.requestSingleInstanceLock()) {
@@ -171,7 +177,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.whenReady().then(() => {
     protocol.handle('app', serve);
-    // A program soha nem kommunikál a hálózaton.
+    // A felület nem éri el a hálózatot; egyedül a frissítéskereső (updater.cjs) használja, külön munkamenetben.
     session.defaultSession.webRequest.onBeforeRequest(
       { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
       (_details, callback) => callback({ cancel: true }),
@@ -180,7 +186,8 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setSpellCheckerEnabled(false); // különben szótárat töltene le
     Menu.setApplicationMenu(buildMenu());
     createWindow();
-    app.on('activate', () => { if (!win) createWindow(); });
+    win.webContents.once('did-finish-load', () => updater.start((update) => win?.webContents.send('update-ready', update)));
   });
-  app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+  // Macen is kilép az ablak bezárásakor: egyablakos program, és a frissítés is ekkor települ.
+  app.on('window-all-closed', () => app.quit());
 }

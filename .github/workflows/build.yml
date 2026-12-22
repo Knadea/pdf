@@ -12,7 +12,7 @@ jobs:
           - { os: windows-latest, name: Windows, exe: "release/win-unpacked/PDF Asztal.exe" }
           - { os: macos-latest, name: Mac, exe: "release/mac-universal/PDF Asztal.app/Contents/MacOS/PDF Asztal" }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -27,6 +27,11 @@ jobs:
       - name: A kész program végigkattintása
         shell: bash
         run: PDF_ASZTAL_EXE="$PWD/${{ matrix.exe }}" npm run test:app
+      - name: Frissítési próba (telepítés, majd frissítés egy 9.9.9-es verzióra)
+        shell: bash
+        run: |
+          npx electron-builder --publish never -c.extraMetadata.version=9.9.9 -c.directories.output=release-next
+          node test/update.mjs
       - name: Mac aláírás ellenőrzése
         if: runner.os == 'macOS'
         run: |
