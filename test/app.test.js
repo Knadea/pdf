@@ -28,7 +28,7 @@ async function makePdf(name, count, options = {}) {
     field.setText('Kitoltve');
     field.addToPage(doc.getPage(1), { x: 60, y: 300, width: 200, height: 30 });
   }
-  const file = path.join(dir, `${name}.pdf`);
+  const file = path.join(dir, `Őszi űrlap ${name}.pdf`);
   await writeFile(file, await doc.save());
   return file;
 }
@@ -77,7 +77,8 @@ before(async () => {
   dir = await mkdtemp(path.join(tmpdir(), 'pdf-asztal-'));
   const exe = process.env.PDF_ASZTAL_EXE;
   const flags = process.platform === 'linux' ? ['--no-sandbox'] : [];
-  app = await _electron.launch(exe ? { executablePath: exe, args: flags } : { args: [root, ...flags] });
+  const env = { ...process.env, LC_ALL: 'C.UTF-8' }; // Linuxon enélkül az ékezetes fájlnevek nem nyithatók meg
+  app = await _electron.launch(exe ? { executablePath: exe, args: flags, env } : { args: [root, ...flags], env });
   page = await app.firstWindow();
   page.on('console', (message) => { if (message.type() === 'error') console.log('[konzol]', message.text()); });
   page.on('pageerror', (error) => console.log('[hiba]', error));
@@ -190,7 +191,7 @@ test('fénykép hozzáadása, tömörítés és magyar szövegfelismerés', asyn
     const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.95 });
     return [...new Uint8Array(await blob.arrayBuffer())];
   });
-  const photo = path.join(dir, 'szkenner.jpg');
+  const photo = path.join(dir, 'fénykép.jpg');
   await writeFile(photo, Uint8Array.from(data));
 
   await choose('#open', [photo, await makePdf('G', 1)]);

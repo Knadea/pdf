@@ -9,7 +9,7 @@ Egyszerű, magyar nyelvű PDF-szerkesztő Windowsra és Macre. Internet nélkül
 | Géped | Letöltés |
 |---|---|
 | **Windows** 10 vagy 11 | [PDF-Asztal-Windows.exe](https://github.com/Knadea/pdf/releases/latest/download/PDF-Asztal-Windows.exe) |
-| **Mac** (Apple és Intel processzor) | [PDF-Asztal-Mac.dmg](https://github.com/Knadea/pdf/releases/latest/download/PDF-Asztal-Mac.dmg) |
+| **Mac**, macOS 13 vagy újabb (Apple és Intel processzor) | [PDF-Asztal-Mac.dmg](https://github.com/Knadea/pdf/releases/latest/download/PDF-Asztal-Mac.dmg) |
 
 A programnak nincs fizetős fejlesztői tanúsítványa, ezért az első indításkor a rendszer rákérdez. Ezt csak egyszer kell megtenni.
 
