@@ -1,9 +1,10 @@
 import { chunks, moveBefore, parseRanges } from './ranges.js';
-import { addSource, hasWidgets, isScan, pageSize, renderRedacted, sources, thumbnail } from './sources.js';
+import { addSource, hasWidgets, isImage, isScan, pageSize, renderRedacted, sources, thumbnail } from './sources.js';
 import { covers, marksToSvg, overlaps, skipped } from '../marks.js';
 import { FACES, faceFile } from '../fonts.js';
 import { embedded } from './glyphs.js';
 import { createEditor } from './editor.js';
+import { createReader } from './reader.js';
 import { runJob } from './jobs.js';
 import { recognize } from './ocr.js';
 
@@ -19,6 +20,7 @@ let nextId = 1;
 const past = [];
 const future = [];
 let savedPages = pages;
+let reading = false; // megtekintő (true) vagy a lapok és eszközök nézete
 
 const makePage = (file, number) => ({ id: nextId++, file, number, rotation: 0 });
 const allPagesOf = (file) => Array.from({ length: sources[file].count }, (_, i) => makePage(file, i + 1));
@@ -33,9 +35,10 @@ function apply(next, nextSelected) {
   pages = next;
   const ids = new Set(pages.map((page) => page.id));
   selected = new Set([...nextSelected].filter((id) => ids.has(id)));
-  window.desktop?.setDirty(pages.length > 0 && pages !== savedPages);
+  report();
   render();
 }
+const report = () => window.desktop.report({ dirty: pages.length > 0 && pages !== savedPages, empty: !pages.length });
 function timeTravel(from, to) {
   if (!from.length) return;
   to.push(pages);
@@ -121,9 +124,14 @@ function makeCell(page) {
 
 function render() {
   const any = pages.length > 0;
-  $('#toolbar').hidden = !any && !past.length;
+  if (!any) reading = false;
+  $('#toolbar').hidden = reading || (!any && !past.length);
   $('#home').hidden = any;
-  $('#work').hidden = !any;
+  $('#work').hidden = !any || reading;
+  $('#reader').hidden = $('#reader-bar').hidden = !reading;
+  document.title = any ? `${sources[pages[0].file].name} – PDF Asztal` : 'PDF Asztal';
+  if (reading) reader.show();
+  else reader.hide();
 
   const keep = new Set(pages.map((page) => page.id));
   for (const [id, cell] of cells) {
@@ -179,7 +187,7 @@ function render() {
   $('#summary').textContent = `${pages.length} oldal`;
   $('#undo').disabled = !past.length;
   $('#redo').disabled = !future.length;
-  for (const id of ['split', 'compress', 'ocr', 'edit', 'save']) $(`#${id}`).disabled = !any;
+  for (const id of ['read', 'split', 'compress', 'ocr', 'edit', 'save']) $(`#${id}`).disabled = !any;
   renderSelection();
 }
 
@@ -191,7 +199,7 @@ function renderSelection() {
     tick.setAttribute('aria-checked', on);
     tick.setAttribute('aria-label', `${parseInt(cell.querySelector('.label').textContent, 10)}. oldal kijelölése`);
   }
-  $('#selection').hidden = !selected.size;
+  $('#selection').hidden = !selected.size || reading;
   document.body.classList.toggle('selecting', selected.size > 0);
   $('#selected').textContent = `${selected.size} oldal kijelölve`;
   $('#select-all').textContent = selected.size === pages.length ? 'Kijelölés megszüntetése' : 'Összes kijelölése';
@@ -310,12 +318,24 @@ async function load(files) {
 }
 
 async function insertFiles(files, position = pages.length) {
+  // Egyetlen PDF olvasásra nyílik; a több fájl, a kép és a hozzáadás a lapok nézetébe kerül.
+  const toRead = !pages.length && files.length === 1 && !isImage(files[0]);
   const following = pages[position]?.id;
   const added = (await load(files)).flatMap(allPagesOf);
   if (!added.length) return;
   const found = pages.findIndex((page) => page.id === following);
   const at = found < 0 ? pages.length : found;
-  commit([...pages.slice(0, at), ...added, ...pages.slice(at)]);
+  const next = [...pages.slice(0, at), ...added, ...pages.slice(at)];
+  if (toRead) {
+    past.length = 0; // nincs mit visszavonni: a megnyitás még nem módosítás
+    savedPages = next;
+    reading = true;
+    future.length = 0;
+    apply(next, new Set());
+    return;
+  }
+  reading = false;
+  commit(next);
   if (past.length > 1) cells.get(added[0].id).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
@@ -540,7 +560,7 @@ async function save(title, list, { level = '', separate = false } = {}) {
     if (!result.ok) { toast(writeError(result.code), { bad: true }); return; }
     if (list === snapshot) {
       savedPages = snapshot;
-      window.desktop.setDirty(pages !== savedPages);
+      report();
     }
     toast(`Elmentve: ${result.name} (${formatSize(bytes.length)}).`, {
       actions: [['Megnyitás', () => window.desktop.openSaved(token)], ['Mappa', () => window.desktop.showSaved(token)]],
@@ -584,9 +604,44 @@ async function split() {
       if (!result.ok) { toast(`${writeError(result.code)} ${i} fájl készült el.`, { bad: true }); return; }
     }
     savedPages = list;
-    window.desktop.setDirty(pages !== savedPages);
+    report();
     toast(`${ranges.length} fájl elmentve.`, { actions: [['Mappa megnyitása', () => window.desktop.openSaved(token)]] });
   });
+}
+
+// ---------------------------------------------------------------- megtekintő
+const reader = createReader({ pages: () => pages, openLink: (url) => window.desktop.openLink(url) });
+function read() {
+  const id = visiblePage()?.id;
+  reading = true;
+  render();
+  reader.show(pages.findIndex((page) => page.id === id));
+}
+function openTools() {
+  const id = reader.current();
+  reading = false;
+  render();
+  cells.get(id)?.scrollIntoView({ block: 'nearest' });
+}
+async function print() {
+  try {
+    const done = await withProgress((signal, show) => reader.print(signal, show));
+    window.addEventListener('afterprint', done, { once: true });
+    window.print();
+  } catch (error) {
+    if (error?.name === 'AbortError') return;
+    console.error(error);
+    toast('Nem sikerült a nyomtatás.', { bad: true });
+  }
+}
+/** Az operációs rendszertől (dupla kattintás, „Megnyitás ezzel”) kapott fájlok. */
+async function takeFiles() {
+  const files = await window.desktop.takeFiles();
+  const good = files.filter(({ bytes }) => bytes)
+    .map(({ name, path, bytes }) => Object.assign(new File([bytes], name), { origin: path }));
+  if (good.length < files.length) toast(`Nem sikerült megnyitni: ${files.find(({ bytes }) => !bytes).name}`, { bad: true });
+  if (good.length) await insertFiles(good);
+  report();
 }
 
 // ---------------------------------------------------------------- szerkesztő
@@ -600,11 +655,14 @@ const editor = createEditor({
   recognize: (id) => recognizeText(pages.filter((page) => page.id === id)),
 });
 
-/** A kijelölt, ennek híján az első látható lap megnyitása szerkesztésre. */
-function editCurrent() {
+/** A kijelölt, ennek híján az első látható lap. */
+function visiblePage() {
   const top = $('#scroll').getBoundingClientRect().top + 60;
-  const page = pages.find(({ id }) => selected.has(id))
+  return pages.find(({ id }) => selected.has(id))
     ?? pages.find(({ id }) => cells.get(id).getBoundingClientRect().bottom > top + 80) ?? pages[0];
+}
+function editCurrent() {
+  const page = visiblePage();
   if (page) editor.open(page.id);
 }
 
@@ -638,6 +696,24 @@ $('#about').onclick = async () => {
   $('#licenses').textContent = texts.join(`\n${'='.repeat(70)}\n\n`);
   $('#about-dialog').showModal();
 };
+$('#default-app').onclick = () => {
+  const steps = navigator.platform.startsWith('Mac') ? [
+    'Nyissa meg a Findert, és keressen meg egy PDF-fájlt.',
+    'Kattintson rá jobb gombbal (vagy két ujjal), és válassza ezt: Infó megjelenítése.',
+    'A megjelenő ablakban nyissa ki a „Megnyitás” részt, és a listából válassza a PDF Asztalt.',
+    'Kattintson alatta az „Összes módosítása” gombra, majd hagyja jóvá.',
+  ] : [
+    'Keressen meg egy PDF-fájlt a számítógépen.',
+    'Kattintson rá jobb gombbal, majd: Társítás (vagy Megnyitás ezzel) › Másik alkalmazás választása.',
+    'Válassza a PDF Asztalt, és kattintson a „Mindig” gombra.',
+  ];
+  $('#default-steps').replaceChildren(...steps.map((text) => Object.assign(document.createElement('li'), { textContent: text })));
+  $('#default-dialog').showModal();
+};
+$('#reader-open').onclick = () => window.desktop.openMore();
+$('#reader-edit').onclick = openTools;
+$('#reader-print').onclick = print;
+$('#read').onclick = read;
 $('#add').onclick = addFiles;
 addTile.onclick = addFiles;
 $('#edit').onclick = editCurrent;
@@ -751,7 +827,13 @@ document.onkeydown = (event) => {
   if ($('#view-dialog').open) { editor.key(event); return; }
   if ($('dialog[open]')) return;
   const key = event.key.toLowerCase();
-  if (event.ctrlKey || event.metaKey) {
+  const command = event.ctrlKey || event.metaKey;
+  if (command && key === 'p' && pages.length) { event.preventDefault(); print(); return; }
+  if (reading) {
+    if (command && key === 'o') { event.preventDefault(); window.desktop.openMore(); } else reader.key(event);
+    return;
+  }
+  if (command) {
     const run = {
       o: addFiles, s: () => pages.length && $('#save').click(), a: () => pages.length && $('#select-all').click(),
       z: () => (event.shiftKey ? $('#redo') : $('#undo')).click(), y: () => $('#redo').click(),
@@ -761,4 +843,6 @@ document.onkeydown = (event) => {
   else if ((key === 'delete' || key === 'backspace') && selected.size) actions.delete();
 };
 
+window.desktop.onFiles(takeFiles);
 render();
+takeFiles();

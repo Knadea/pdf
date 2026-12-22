@@ -33,6 +33,10 @@
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
     <symbol id="i-zoom" viewBox="0 0 24 24"><path d="M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13M15.500 15.500 21 21"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.500 5 5L19.500 7"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6c-2-1.500-5-2-8-2v14c3 0 6 .5 8 2 2-1.500 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14"/></symbol>
+    <symbol id="i-open" viewBox="0 0 24 24"><path d="M3 19V5h6l2 3h9v3M3 19l3-8h16l-3 8z"/></symbol>
+    <symbol id="i-print" viewBox="0 0 24 24"><path d="M7 8V3h10v5M7 17H4V8h16v9h-3M7 14h10v7H7z"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 4v16M20 4v16M7 12h10M10 9l-3 3 3 3M14 9l3 3-3 3"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
   </defs>
 </svg>
@@ -43,9 +47,30 @@
   <button id="update-later" class="secondary">Később</button>
 </div>
 
+<header id="reader-bar" hidden>
+  <button id="reader-open" class="tool small"><svg><use href="#i-open"/></svg>Megnyitás</button>
+  <button id="reader-find" class="tool small"><svg><use href="#i-zoom"/></svg>Keresés</button>
+  <button id="reader-print" class="tool small"><svg><use href="#i-print"/></svg>Nyomtatás</button>
+  <span class="gap"></span>
+  <span class="group">
+    <button id="reader-prev" aria-label="Előző oldal" title="Előző oldal"><svg><use href="#i-up"/></svg></button>
+    <button id="reader-next" aria-label="Következő oldal" title="Következő oldal"><svg><use href="#i-down"/></svg></button>
+    <input id="reader-page" type="number" min="1" value="1" aria-label="Ugrás erre az oldalra"><span id="reader-count"></span>
+  </span>
+  <span class="group">
+    <button id="reader-out" aria-label="Kicsinyítés" title="Kicsinyítés"><svg><use href="#i-minus"/></svg></button>
+    <span id="reader-zoom"></span>
+    <button id="reader-in" aria-label="Nagyítás" title="Nagyítás"><svg><use href="#i-plus"/></svg></button>
+    <button id="reader-fit" aria-label="Ablakhoz igazítás" title="Ablakhoz igazítás"><svg><use href="#i-fit"/></svg></button>
+  </span>
+  <span class="gap"></span>
+  <button id="reader-edit" class="primary big"><svg><use href="#i-pen"/></svg>Szerkesztés</button>
+</header>
+
 <header id="toolbar" hidden>
+  <button id="read" class="tool"><svg><use href="#i-book"/></svg>Megtekintés</button>
   <button id="add" class="tool strong"><svg><use href="#i-add"/></svg>Fájlok hozzáadása</button>
-  <button id="edit" class="tool"><svg><use href="#i-pen"/></svg>Szerkesztés</button>
+  <button id="edit" class="tool"><svg><use href="#i-pen"/></svg>Oldal szerkesztése</button>
   <button id="split" class="tool"><svg><use href="#i-split"/></svg>Szétszedés</button>
   <button id="compress" class="tool"><svg><use href="#i-shrink"/></svg>Tömörítés</button>
   <button id="ocr" class="tool"><svg><use href="#i-text"/></svg>Szövegfelismerés</button>
@@ -66,7 +91,19 @@
     <p class="promise">A fájlok nem hagyják el ezt a számítógépet, és az eredetik sem változnak meg.</p>
     <p id="version-line"><span id="version"></span> <span id="update-state" role="status"></span>
       <button id="update-search" class="link">Frissítés keresése</button></p>
-    <button id="about" class="link">Névjegy és licencek</button>
+    <p><button id="default-app" class="link">Legyen ez az alapértelmezett PDF-olvasó</button>
+      <button id="about" class="link">Névjegy és licencek</button></p>
+  </section>
+
+  <section id="reader" hidden>
+    <div id="reader-search" role="search" hidden>
+      <input id="reader-query" type="text" placeholder="Keresés a szövegben" aria-label="Keresés a szövegben" autocomplete="off" spellcheck="false">
+      <span id="reader-hits" role="status"></span>
+      <button id="reader-hit-prev" aria-label="Előző találat"><svg><use href="#i-up"/></svg></button>
+      <button id="reader-hit-next" aria-label="Következő találat"><svg><use href="#i-down"/></svg></button>
+      <button id="reader-search-close" aria-label="Keresés bezárása"><svg><use href="#i-close"/></svg></button>
+    </div>
+    <div id="reader-scroll" tabindex="-1"></div>
   </section>
 
   <section id="work" hidden>
@@ -188,12 +225,22 @@
   </form>
 </dialog>
 
+<dialog id="default-dialog">
+  <form method="dialog">
+    <h2>Alapértelmezett PDF-olvasó</h2>
+    <p>Utána a PDF-ek dupla kattintásra ebben a programban nyílnak meg.</p>
+    <ol id="default-steps"></ol>
+    <menu><button value="ok" class="primary">Rendben</button></menu>
+  </form>
+</dialog>
+
 <dialog id="progress-dialog">
   <h2 id="progress-label">Dolgozom…</h2>
   <progress id="progress" max="1"></progress>
   <menu><button id="progress-cancel" class="secondary">Megszakítás</button></menu>
 </dialog>
 
+<div id="print" aria-hidden="true"></div>
 <div id="toast" role="status" hidden></div>
 <div id="drag-badge" aria-hidden="true"></div>
 <script type="module" src="app.js"></script>

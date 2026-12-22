@@ -4,11 +4,12 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from 'playwright';
 import fontkit from '@cantoo/fontkit';
-import { PDFDocument, StandardFonts, TextRenderingMode, degrees, rgb, setTextRenderingMode } from '@cantoo/pdf-lib';
+import { PDFDocument, PDFName, PDFString, StandardFonts, TextRenderingMode, degrees, rgb, setTextRenderingMode } from '@cantoo/pdf-lib';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { createQpdf } from '../src/engine/qpdf.js';
 
@@ -64,7 +65,11 @@ async function recognize() {
   await page.click('#ocr-dialog button[value=cancel]');
   return text;
 }
-const waitPages = (n) => page.waitForFunction((count) => document.querySelectorAll('#grid .page').length === count, n);
+/** Megvárja a lapokat; ha a fájl olvasásra nyílt meg, átvált a lapok és eszközök nézetére. */
+async function waitPages(n) {
+  await page.waitForFunction((count) => document.querySelectorAll('#grid .page').length === count, n);
+  if (await page.isVisible('#reader-edit')) await page.click('#reader-edit');
+}
 const shot = async (name) => { if (shots) { await mkdir(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, `${name}.png`) }); } };
 
 /** A rendszer mentési ablakát helyettesíti, a program többi része valódi. */
@@ -463,6 +468,133 @@ test('képként lévő szöveg átírása a hozzá hasonló betűtípussal', asy
   const file = await saveAs('kepes ki.pdf');
   assert.match((await texts(file)).replace(/\s+/g, ' '), /Meghívó egy estére ma/);
   assert.match((await fontsOf(file)).join(), /CormorantGaramond/);
+});
+
+async function makeBook(name, count) {
+  const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+  const font = await doc.embedFont(await readFile(path.join(root, 'dist/ui/fonts/Arimo-400.ttf')), { subset: true });
+  for (let i = 1; i <= count; i++) {
+    const sheet = doc.addPage(i === 2 ? [842, 595] : [595, 842]);
+    sheet.drawText(`${name} ${i}. fejezet`, { x: 60, y: sheet.getHeight() - 100, size: 30, font });
+    for (let j = 0; j < 20; j++) sheet.drawText(`Ez a(z) ${j + 1}. sor, benne őszi árvíztűrő szavak.`, { x: 60, y: sheet.getHeight() - 150 - j * 18, size: 12, font });
+  }
+  doc.getPage(count - 1).setRotation(degrees(90));
+  const link = (rect, action) => doc.context.register(doc.context.obj({ Type: 'Annot', Subtype: 'Link', Rect: rect, Border: [0, 0, 0], ...action }));
+  doc.getPage(0).node.set(PDFName.of('Annots'), doc.context.obj([
+    link([60, 730, 300, 780], { Dest: [doc.getPage(Math.min(2, count - 1)).ref, 'Fit'] }),
+    link([60, 600, 300, 700], { A: { S: 'URI', URI: PDFString.of('https://example.com/') } }),
+  ]));
+  const file = path.join(dir, `${name}.pdf`);
+  await writeFile(file, await doc.save());
+  return file;
+}
+const windowCount = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
+
+test('megtekintő: olvasás, keresés, másolás, nyomtatás, hivatkozás', async () => {
+  await choose('#open', [await makeBook('Könyv', 5)]);
+  await page.locator('#reader .leaf canvas').first().waitFor();
+  assert.equal(await page.locator('#reader .leaf').count(), 5);
+  assert.equal(await page.isVisible('#toolbar'), false);
+  assert.match(await page.title(), /^Könyv\.pdf/);
+  await page.locator('.leaf .textLayer span').first().waitFor({ state: 'attached' });
+  await page.waitForTimeout(300);
+  await shot('10-megtekinto');
+
+  // A láthatatlan szöveg pontosan a kép fölött van: a fejezetcím szélessége egyezik a betűtípuséval.
+  const spot = await page.evaluate(() => {
+    const [leaf] = document.querySelectorAll('.leaf');
+    const span = [...leaf.querySelectorAll('.textLayer span')].find((node) => node.textContent.includes('fejezet'));
+    const [a, b] = [leaf.getBoundingClientRect(), span.getBoundingClientRect()];
+    return [(b.left - a.left) / a.width * 595, (b.bottom - a.top) / a.height * 842];
+  });
+  assert.ok(Math.abs(spot[0] - 60) < 1.5 && Math.abs(spot[1] - 106) < 8, `szövegréteg: ${spot}`);
+  await page.locator('.leaf .textLayer span', { hasText: ' 15. sor' }).first().click({ clickCount: 3 });
+  assert.match(await page.evaluate(() => String(getSelection())), /15\. sor, benne őszi árvíztűrő szavak/);
+
+  await page.keyboard.press('ControlOrMeta+f');
+  await page.keyboard.type('KONYV 4. feJEZ');
+  await page.locator('#reader-hits', { hasText: '1 / 1' }).waitFor();
+  await page.waitForFunction(() => CSS.highlights.get('mostani').size === 1);
+  assert.equal(await page.inputValue('#reader-page'), '4');
+  await page.fill('#reader-query', 'arvizturo');
+  await page.locator('#reader-hits', { hasText: '/ 100' }).waitFor();
+  await page.waitForFunction(() => CSS.highlights.get('talalat').size > 10);
+  await shot('11-kereses');
+  await page.keyboard.press('Escape');
+
+  await page.fill('#reader-page', '1');
+  await page.keyboard.press('Enter');
+  const width = () => page.locator('.leaf').first().evaluate((node) => node.offsetWidth);
+  const fitted = await width();
+  await page.click('#reader-in');
+  assert.ok(await width() > fitted);
+  await page.click('#reader-fit');
+  assert.equal(await width(), fitted);
+  await page.locator('.leaf a').first().click(); // belső hivatkozás a 3. oldalra
+  await page.waitForFunction(() => document.querySelector('#reader-page').value === '3');
+  await page.fill('#reader-page', '1');
+  await page.keyboard.press('Enter');
+  await app.evaluate(({ dialog, shell }) => {
+    globalThis.asked = [];
+    dialog.showMessageBox = async (_win, { detail }) => { globalThis.asked.push(detail); return { response: 0 }; };
+    shell.openExternal = async (url) => { globalThis.asked.push(url); };
+  });
+  await page.locator('.leaf a[title^=https]').click();
+  await page.waitForTimeout(200);
+  assert.deepEqual(await app.evaluate(() => globalThis.asked), ['https://example.com/', 'https://example.com/']);
+
+  // Nyomtatás: a rendszer ablaka helyett PDF-be, mert azon ugyanaz az elrendezés látszik.
+  await page.evaluate(() => { window.print = () => { window.printed = true; }; });
+  await page.click('#reader-print');
+  await page.waitForFunction(() => window.printed, null, { timeout: 60000 });
+  const printed = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.printToPDF({ preferCSSPageSize: true, pageSize: 'A4' })).toString('base64'));
+  const paper = await getDocument({ data: new Uint8Array(Buffer.from(printed, 'base64')), verbosity: 0 }).promise;
+  if (shots) await writeFile(path.join(shots, 'nyomtatas.pdf'), Buffer.from(printed, 'base64'));
+  assert.equal(paper.numPages, 5);
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+
+  // Olvasás után nincs mit menteni; a szerkesztés és vissza ugyanoda visz.
+  await page.fill('#reader-page', '4');
+  await page.keyboard.press('Enter');
+  await page.click('#reader-edit');
+  await page.locator('#grid .page').nth(3).waitFor();
+  assert.equal(await page.isDisabled('#undo'), true);
+  await cell(4).click();
+  await page.click('[data-act=rotate]');
+  await page.click('#read');
+  await page.waitForFunction(() => document.querySelector('#reader-page').value === '4');
+  await page.waitForFunction(() => { const { width: w, height: h } = document.querySelectorAll('.leaf')[3].getBoundingClientRect(); return w > h; });
+  await page.locator('.leaf').nth(3).locator('canvas').waitFor();
+  await shot('12-forgatva');
+});
+
+test('dupla kattintás és „Megnyitás ezzel”: az üres ablakba, utána új ablakba', async () => {
+  const [one, two] = [await makeBook('Első', 2), await makeBook('Második könyv', 1)];
+  const exe = process.env.PDF_ASZTAL_EXE;
+  const mac = process.platform === 'darwin';
+  const env = { ...process.env, LC_ALL: 'C.UTF-8' };
+  const open = async (file) => {
+    if (mac && exe) spawn('/usr/bin/open', ['-a', exe.replace(/\/Contents\/.*/, ''), file], { stdio: 'inherit' });
+    else if (mac) await app.evaluate(({ app: electron }, target) => electron.emit('open-file', { preventDefault() {} }, target), file);
+    else {
+      const program = exe ?? await app.evaluate(() => process.execPath);
+      spawn(program, [...(exe ? [] : [root]), ...(process.platform === 'linux' ? ['--no-sandbox'] : []), file], { env, stdio: 'ignore' });
+    }
+  };
+  await open(one);
+  await page.locator('#reader .leaf canvas').first().waitFor();
+  assert.match(await page.title(), /^Első\.pdf/);
+  const opened = app.waitForEvent('window');
+  await open(two);
+  const other = await opened;
+  await other.locator('#reader .leaf canvas').first().waitFor();
+  assert.match(await other.title(), /^Második könyv\.pdf/);
+  assert.match(await page.title(), /^Első\.pdf/);
+  // Csak olvastuk: bezáráskor nem kérdez.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((win) => win.getTitle().startsWith('Második')).close());
+  for (let i = 0; i < 50 && await windowCount() > 1; i++) await new Promise((done) => { setTimeout(done, 100); });
+  assert.equal(await windowCount(), 1);
 });
 
 test('licencek a programban', async () => {

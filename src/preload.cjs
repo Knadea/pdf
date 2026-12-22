@@ -11,5 +11,9 @@ contextBridge.exposeInMainWorld('desktop', {
   onUpdate: (callback) => ipcRenderer.on('update', (_event, update) => callback(update)),
   searchUpdate: () => ipcRenderer.invoke('update-search'),
   updateNow: () => ipcRenderer.invoke('update-now'),
-  setDirty: (value) => ipcRenderer.invoke('set-dirty', value),
+  report: (state) => ipcRenderer.invoke('report', state),
+  onFiles: (callback) => ipcRenderer.on('files', () => callback()),
+  takeFiles: () => ipcRenderer.invoke('take-files'),
+  openMore: () => ipcRenderer.invoke('open-more'),
+  openLink: (url) => ipcRenderer.invoke('open-link', url),
 });

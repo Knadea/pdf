@@ -22,10 +22,12 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
 
-let win = null;
-let dirty = false;
-/** A felhasználó által jóváhagyott mentési helyek; a felület csak ezekre írhat. */
-const targets = new Map();
+/**
+ * Ablakonként egy dokumentum. dirty: van nem mentett munka; empty: a kezdőlap látszik; files: megnyitásra váró fájlok;
+ * targets: a felhasználó által jóváhagyott mentési helyek, a felület csak ezekre írhat.
+ */
+const windows = new Map();
+const OPENABLE = /\.(pdf|jpe?g|png|webp|bmp|gif|avif)$/i;
 
 async function serve(request) {
   const url = new URL(request.url);
@@ -43,18 +45,21 @@ async function serve(request) {
   }
 }
 
-function createWindow() {
-  dirty = false;
-  win = new BrowserWindow({
+function createWindow(files = []) {
+  const state = { dirty: false, empty: !files.length, files, targets: new Map() };
+  const last = BrowserWindow.getFocusedWindow()?.getBounds();
+  const win = new BrowserWindow({
+    ...(last && { x: last.x + 32, y: last.y + 32 }),
     width: 1280, height: 840, minWidth: 820, minHeight: 560, show: false,
     title: 'PDF Asztal', backgroundColor: '#f3f1ec',
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, spellcheck: false },
   });
+  windows.set(win, state);
   win.once('ready-to-show', () => win.show());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (event) => event.preventDefault());
   win.on('close', (event) => {
-    if (!dirty) return;
+    if (!state.dirty) return;
     const choice = dialog.showMessageBoxSync(win, {
       type: 'question', buttons: ['Vissza a szerkesztéshez', 'Kilépés mentés nélkül'],
       defaultId: 0, cancelId: 0, title: 'PDF Asztal',
@@ -66,9 +71,38 @@ function createWindow() {
       updater.cancelRelaunch();
     }
   });
-  win.on('closed', () => { win = null; targets.clear(); });
+  win.on('closed', () => windows.delete(win));
+  win.webContents.on('context-menu', (_event, { selectionText, isEditable }) => {
+    const items = [
+      ...(isEditable ? [{ role: 'cut', label: 'Kivágás' }] : []),
+      ...(isEditable || selectionText.trim() ? [{ role: 'copy', label: 'Másolás' }] : []),
+      ...(isEditable ? [{ role: 'paste', label: 'Beillesztés' }] : []),
+    ];
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+  });
   win.loadURL(`${ORIGIN}/index.html`);
+  return win;
 }
+
+function show(win) {
+  if (win.isMinimized()) win.restore();
+  win.focus();
+}
+
+/** Dupla kattintás, „Megnyitás ezzel” vagy a Megnyitás gomb: az üres ablakba kerül, ha nincs ilyen, újba. */
+function openFile(file) {
+  for (const [win, state] of windows) {
+    if (state.files.includes(file)) { show(win); return; }
+    if (!state.empty) continue;
+    state.empty = false;
+    state.files.push(file);
+    win.webContents.send('files');
+    show(win);
+    return;
+  }
+  createWindow([file]);
+}
+const filesIn = (args, dir) => args.slice(1).filter((arg) => !arg.startsWith('-') && OPENABLE.test(arg)).map((arg) => path.resolve(dir, arg));
 
 function buildMenu() {
   if (process.platform !== 'darwin') return null;
@@ -108,7 +142,7 @@ async function freePath(dir, name) {
   }
 }
 
-function remember(target) {
+function remember({ targets }, target) {
   const token = randomUUID();
   targets.set(token, target);
   return token;
@@ -117,32 +151,33 @@ function remember(target) {
 function handle(channel, fn) {
   ipcMain.handle(channel, (event, ...args) => {
     if (!event.senderFrame?.url.startsWith(`${ORIGIN}/`)) throw new Error('Tiltott hívás');
-    return fn(...args);
+    const win = BrowserWindow.fromWebContents(event.sender);
+    return fn({ win, state: windows.get(win) }, ...args);
   });
 }
 
 const safeName = (name) => path.basename(String(name)).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_');
 const startDir = (source) => (source ? path.dirname(String(source)) : app.getPath('documents'));
 
-handle('pick-file', async ({ name, source }) => {
+handle('pick-file', async ({ win, state }, { name, source }) => {
   const result = await dialog.showSaveDialog(win, {
     title: 'Mentés', buttonLabel: 'Mentés', defaultPath: path.join(startDir(source), safeName(name)),
     filters: [{ name: 'PDF-dokumentum', extensions: ['pdf'] }],
   });
   if (result.canceled || !result.filePath) return null;
-  return remember({ kind: 'file', path: result.filePath });
+  return remember(state, { kind: 'file', path: result.filePath });
 });
 
-handle('pick-folder', async ({ source }) => {
+handle('pick-folder', async ({ win, state }, { source }) => {
   const result = await dialog.showOpenDialog(win, {
     title: 'Melyik mappába kerüljenek a fájlok?', buttonLabel: 'Mentés ide',
     defaultPath: startDir(source), properties: ['openDirectory', 'createDirectory'],
   });
   if (result.canceled || !result.filePaths[0]) return null;
-  return remember({ kind: 'folder', path: result.filePaths[0] });
+  return remember(state, { kind: 'folder', path: result.filePaths[0] });
 });
 
-handle('write', async (token, bytes, name) => {
+handle('write', async ({ state: { targets } }, token, bytes, name) => {
   const target = targets.get(token);
   if (!target) throw new Error('Ismeretlen mentési hely');
   try {
@@ -155,27 +190,67 @@ handle('write', async (token, bytes, name) => {
   }
 });
 
-handle('open-saved', async (token) => {
+handle('open-saved', async ({ state: { targets } }, token) => {
   const target = targets.get(token);
   if (target) await shell.openPath(target.path);
 });
-handle('show-saved', (token) => {
+handle('show-saved', ({ state: { targets } }, token) => {
   const target = targets.get(token);
   if (target?.last) shell.showItemInFolder(target.last);
 });
 handle('version', () => app.getVersion());
-const reportUpdate = (update) => win?.webContents.send('update', update);
+let lastUpdate = null; // a később nyitott ablakok is ezt mutatják
+const reportUpdate = (update) => {
+  lastUpdate = update;
+  for (const win of windows.keys()) win.webContents.send('update', update);
+};
 handle('update-search', () => { updater.search(reportUpdate); });
 handle('update-now', () => updater.installNow());
-handle('set-dirty', (value) => { dirty = Boolean(value); });
+handle('report', ({ state }, { dirty, empty }) => {
+  state.dirty = Boolean(dirty);
+  state.empty = Boolean(empty) && !state.files.length;
+});
+/** A felület átveszi a megnyitásra váró fájlokat; magától más fájlt nem olvashat be. */
+handle('take-files', async ({ win, state }) => {
+  if (lastUpdate) win.webContents.send('update', lastUpdate);
+  return Promise.all(state.files.splice(0).map(async (file) => {
+    const bytes = await fs.readFile(file).catch(() => null);
+    if (bytes) app.addRecentDocument(file);
+    return { name: path.basename(file), path: file, bytes };
+  }));
+});
+handle('open-more', async ({ win }) => {
+  const { filePaths } = await dialog.showOpenDialog(win, {
+    title: 'Megnyitás', buttonLabel: 'Megnyitás', properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'PDF-dokumentum', extensions: ['pdf'] }],
+  });
+  filePaths.forEach(openFile);
+});
+handle('open-link', async ({ win }, address) => {
+  const url = URL.parse(String(address));
+  if (!['http:', 'https:', 'mailto:'].includes(url?.protocol)) return;
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'question', buttons: ['Megnyitás', 'Mégse'], defaultId: 0, cancelId: 1, title: 'PDF Asztal',
+    message: 'Megnyitja a hivatkozást a böngészőben?', detail: url.href,
+  });
+  if (response === 0) await shell.openExternal(url.href);
+});
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    if (!win) return;
-    if (win.isMinimized()) win.restore();
-    win.focus();
+  // Macen a fájl eseményként érkezik, akár még az indulás kész volta előtt; Windowson parancssorban.
+  const waiting = filesIn(process.argv, process.cwd());
+  app.on('open-file', (event, file) => {
+    event.preventDefault();
+    if (app.isReady() && windows.size) openFile(file);
+    else waiting.push(file);
+  });
+  app.on('second-instance', (_event, argv, dir) => {
+    const files = filesIn(argv, dir);
+    files.forEach(openFile);
+    const [win] = windows.keys();
+    if (!files.length && win) show(BrowserWindow.getFocusedWindow() ?? win);
   });
   app.whenReady().then(() => {
     // Helyesírás-ellenőrzés nincs, a Chromium enélkül szótárat töltene le a Google-től.
@@ -189,7 +264,8 @@ if (!app.requestSingleInstanceLock()) {
     );
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     Menu.setApplicationMenu(buildMenu());
-    createWindow();
+    const win = createWindow(waiting.splice(0, 1));
+    waiting.splice(0).forEach(openFile);
     win.webContents.once('did-finish-load', () => updater.start(reportUpdate));
   });
   // Macen is kilép az ablak bezárásakor: egyablakos program, és a frissítés is ekkor települ.

@@ -29,6 +29,13 @@ Ha nincs ott a gomb, indítsd el újra a programot, és nézd meg ismét: a gomb
 2. Ha megjelenik „A Windows megvédte a számítógépet” ablak: **További információ**, majd **Futtatás mindenképpen**.
 3. A program magától települ és elindul, az asztalra ikon kerül.
 
+### Legyen ez az alapértelmezett PDF-olvasó
+
+A program magától nem állítja át, hogy mi nyissa meg a PDF-eket. Ha szeretnéd, hogy dupla kattintásra ez induljon:
+
+- **Mac:** a Finderben kattints jobb gombbal egy PDF-re, **Infó megjelenítése**, a **Megnyitás** résznél válaszd a PDF Asztalt, majd **Összes módosítása**.
+- **Windows:** kattints jobb gombbal egy PDF-re, **Társítás** (vagy **Megnyitás ezzel**) › **Másik alkalmazás választása**, válaszd a PDF Asztalt, majd **Mindig**.
+
 ## Frissítés
 
 Az 1.2-es verziótól a program induláskor megnézi, van-e újabb kiadás. Ha van, a háttérben letölti, és kilépéskor magától telepíti, vagy a **Frissítés most** gombra azonnal. Ez az egyetlen dolog, amihez az internetet használja: a GitHubról tölt le, a fájljaidból semmit nem küld el. Internet nélkül ugyanúgy elindul.
@@ -37,10 +44,11 @@ Az 1.0-t és az 1.1-et még kézzel kell lecserélni: töltsd le és telepítsd 
 
 ## Mit tud?
 
+- **Olvasás:** egy PDF megnyitásakor egyszerű megtekintő jelenik meg: görgetés, nagyítás, keresés (ékezetek nélkül is), szöveg másolása, nyomtatás. A **Szerkesztés** gombbal érhető el minden más eszköz.
 - **Egyesítés:** húzz be több PDF-et vagy képet (JPG, PNG), a lapok egymás után jelennek meg.
 - **Átrendezés:** fogd meg a lapot, és húzd a helyére. Több kijelölt lap egyszerre is mozgatható.
 - **Törlés, forgatás, másolat, csere:** jelöld ki a lapokat, és válassz az alsó sávból.
-- **Szöveg átírása:** a Szerkesztés gomb után kattints egy meglévő sorra, és írd át. Beszkennelt lapon előbb a Szövegfelismerés kell.
+- **Szöveg átírása:** az Oldal szerkesztése gomb után kattints egy meglévő sorra, és írd át. Beszkennelt lapon előbb a Szövegfelismerés kell.
 - **Írás a lapra:** új szöveg, választható betűtípussal, félkövéren, dőlten vagy aláhúzva; kiemelés, szabadkézi rajz vagy aláírás.
 - **Kitakarás:** a letakart rész a mentett fájlból végleg kikerül, nem lehet kimásolni. Az ilyen oldal képként kerül az új fájlba.
 - **Szétszedés:** minden oldal külön fájlba, adott oldalszámonként vagy megadott részekre.

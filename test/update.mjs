@@ -61,6 +61,18 @@ install();
 await waitFor('telepítés', () => existsSync(exe) && installed()?.startsWith(old));
 await stop();
 
+// 0. Felkínálja magát a PDF-ekhez, de az alapértelmezett olvasót nem veszi át.
+if (mac) {
+  const types = JSON.parse(shell('plutil', '-extract', 'CFBundleDocumentTypes', 'json', '-o', '-', `${target}/Contents/Info.plist`));
+  assert.deepEqual([types[0].CFBundleTypeExtensions, types[0].LSHandlerRank], [['pdf'], 'Alternate']);
+} else {
+  const reg = (...args) => { try { return shell('reg', 'query', ...args); } catch { return ''; } };
+  assert.match(reg('HKCU\\Software\\Classes\\.pdf\\OpenWithProgids'), /PDFAsztal\.pdf/);
+  assert.match(reg('HKCU\\Software\\Classes\\PDFAsztal.pdf\\shell\\open\\command', '/ve'), /PDF Asztal\.exe" "%1"/);
+  assert.doesNotMatch(reg('HKCU\\Software\\Classes\\.pdf', '/ve'), /PDFAsztal/);
+}
+console.log('✔ szerepel a „Megnyitás ezzel” listán');
+
 // 1. Internet nélkül is elindul, szó nélkül.
 const offline = await launch('http://127.0.0.1:59999/');
 await offline.page.locator('#update-state', { hasText: 'nem sikerült' }).waitFor();

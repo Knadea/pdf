@@ -1,7 +1,7 @@
 {
   "name": "pdf-asztal",
   "productName": "PDF Asztal",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "description": "Egyszerű PDF-szerkesztő: egyesítés, szétszedés, átrendezés, tömörítés, szövegfelismerés. Minden a saját gépen marad.",
   "author": "Knadea",

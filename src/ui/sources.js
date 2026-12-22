@@ -9,6 +9,7 @@ pdfjs.GlobalWorkerOptions.workerSrc = 'pdf.worker.mjs';
 const COLORS = ['#2f8f74', '#d98e1f', '#4a76c9', '#c2557a', '#8564b8', '#7b8b2e', '#c4603a', '#3c93a8'];
 const IMAGE = /\.(jpe?g|png|webp|bmp|gif|avif)$/i;
 const THUMB = 420;
+export const isImage = (file) => IMAGE.test(file.name) || file.type.startsWith('image/');
 
 /** @type {Array<{name:string,path:string,blob:Blob,password:string,doc:any,count:number,color:string,thumbs:Map}>} */
 export const sources = [];
@@ -26,7 +27,7 @@ function hasSignature(bytes) {
 /** @returns {Promise<{index:number, signed:boolean}|null>} null, ha a felhasználó kihagyta a jelszót */
 export async function addSource(file, askPassword) {
   let bytes = new Uint8Array(await file.arrayBuffer());
-  const image = IMAGE.test(file.name) || file.type.startsWith('image/');
+  const image = isImage(file);
   if (image) [bytes] = await runJob('image', { blob: new Blob([bytes], { type: file.type }) }).result;
   // Saját másolat kell: az eredeti fájl közben változhat, például ha felülírja a mentés.
   const blob = new Blob([bytes], { type: 'application/pdf' });
@@ -52,7 +53,7 @@ export async function addSource(file, askPassword) {
     throw error;
   }
   sources.push({
-    name: file.name, path: window.desktop?.pathOf(file) ?? '', blob, password, doc,
+    name: file.name, path: file.origin ?? window.desktop?.pathOf(file) ?? '', blob, password, doc,
     count: doc.numPages, color: COLORS[sources.length % COLORS.length], thumbs: new Map(), texts: new Map(),
   });
   return { index: sources.length - 1, signed };
@@ -151,6 +152,20 @@ export async function hasWidgets({ file, number }) {
   const annotations = await (await sources[file].doc.getPage(number)).getAnnotations();
   return annotations.some((annotation) => annotation.subtype !== 'Link');
 }
+
+export async function viewportOf({ file, number }, rotation, scale) {
+  const page = await sources[file].doc.getPage(number);
+  return page.getViewport({ scale, rotation: (page.rotate + rotation) % 360 });
+}
+export const textOf = async ({ file, number }) => (await sources[file].doc.getPage(number)).getTextContent();
+export const annotationsOf = async ({ file, number }) => (await sources[file].doc.getPage(number)).getAnnotations();
+/** Egy belső hivatkozás céllapja (1-től), vagy null. */
+export const linkTarget = async ({ file }, dest) => {
+  const { doc } = sources[file];
+  const place = typeof dest === 'string' ? await doc.getDestination(dest) : dest;
+  if (!place) return null;
+  return (typeof place[0] === 'number' ? place[0] : await doc.getPageIndex(place[0])) + 1;
+};
 
 /** A lapon már meglévő szövegsorok (egyszer kiolvasva). */
 export async function pageText({ file, number }) {
