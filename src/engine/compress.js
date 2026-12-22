@@ -106,7 +106,7 @@ async function decodeFlate(stream, width, height, channels) {
   return createImageBitmap(new ImageData(pixels, width, height), { colorSpaceConversion: 'none' });
 }
 
-async function recompress(stream, longEdge, { dpi, quality }) {
+async function recompress(stream, longEdge, { dpi, quality, gain = 0.85 }) {
   const { dict } = stream;
   const width = dict.lookup(name('Width'))?.asNumber();
   const height = dict.lookup(name('Height'))?.asNumber();
@@ -137,30 +137,72 @@ async function recompress(stream, longEdge, { dpi, quality }) {
   bitmap.close();
   const jpeg = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality })).arrayBuffer());
   // Csak akkor cserélünk, ha érdemben kisebb lett.
-  return jpeg.length < stream.contents.length * 0.85 ? { jpeg, w, h, channels } : null;
+  return jpeg.length < stream.contents.length * gain ? { jpeg, w, h, channels } : null;
+}
+
+/** A kép cseréje a kisebb változatra. */
+function replace(doc, ref, { jpeg, w, h, channels }) {
+  const { dict } = doc.context.lookup(ref);
+  dict.set(name('Width'), PDFNumber.of(w));
+  dict.set(name('Height'), PDFNumber.of(h));
+  dict.set(name('Filter'), name('DCTDecode'));
+  dict.delete(name('DecodeParms'));
+  // A böngésző mindig színes JPEG-et ír, ezért a szürke képek színtere is RGB lesz.
+  if (channels === 1) dict.set(name('ColorSpace'), name('DeviceRGB'));
+  doc.context.assign(ref, PDFRawStream.of(dict, jpeg));
+}
+
+/** Minden kép kisebb változata, ahol van ilyen; `size`: mennyi helyet foglalnának így a képek. */
+async function attempt(images, options, onProgress) {
+  const found = new Map();
+  let size = 0;
+  for (const [index, { ref, stream, longEdge }] of images.entries()) {
+    onProgress(index / images.length);
+    let result = null;
+    // Egy hibás kép ne állítsa meg a mentést: az eredeti marad benne.
+    try { result = await recompress(stream, longEdge, options); } catch { /* marad az eredeti */ }
+    if (result) found.set(ref, result);
+    size += result?.jpeg.length ?? stream.contents.length;
+  }
+  return { found, size };
+}
+
+async function open(bytes) {
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  const images = [...collectImages(doc)]
+    .map(([ref, longEdge]) => ({ ref, longEdge, stream: doc.context.lookup(ref) }))
+    .filter(({ stream }) => stream instanceof PDFRawStream);
+  const save = ({ found }) => {
+    if (!found.size) return bytes;
+    for (const [ref, result] of found) replace(doc, ref, result);
+    return doc.save({ useObjectStreams: false, updateFieldAppearances: false });
+  };
+  return { images, save };
 }
 
 export async function compressImages(bytes, level, onProgress) {
-  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
-  const images = [...collectImages(doc)];
-  let changed = 0;
-  for (const [index, [ref, longEdge]] of images.entries()) {
-    onProgress(index / images.length);
-    const stream = doc.context.lookup(ref);
-    if (!(stream instanceof PDFRawStream)) continue;
-    let result = null;
-    // Egy hibás kép ne állítsa meg a mentést: az eredeti marad benne.
-    try { result = await recompress(stream, longEdge, LEVELS[level]); } catch { /* marad az eredeti */ }
-    if (!result) continue;
-    const { dict } = stream;
-    dict.set(name('Width'), PDFNumber.of(result.w));
-    dict.set(name('Height'), PDFNumber.of(result.h));
-    dict.set(name('Filter'), name('DCTDecode'));
-    dict.delete(name('DecodeParms'));
-    // A böngésző mindig színes JPEG-et ír, ezért a szürke képek színtere is RGB lesz.
-    if (result.channels === 1) dict.set(name('ColorSpace'), name('DeviceRGB'));
-    doc.context.assign(ref, PDFRawStream.of(dict, result.jpeg));
-    changed++;
+  const { images, save } = await open(bytes);
+  return save(await attempt(images, LEVELS[level], onProgress));
+}
+
+// Méretre tömörítésnél a két véglet: ennél gyengébb már nem olvasható, ennél jobb szemre nem különbözik.
+const setting = (t) => ({ dpi: 96 * (300 / 96) ** t, quality: 0.35 + 0.55 * t, gain: 1 });
+const ROUNDS = 7;
+
+/** A lehető legjobb minőség, amellyel a fájl a megadott méretbe fér; ha így sem fér bele, a legkisebb olvasható. */
+export async function squeezeImages(bytes, limit, onProgress) {
+  const { images, save } = await open(bytes);
+  const budget = limit - (bytes.length - images.reduce((sum, { stream }) => sum + stream.contents.length, 0));
+  const round = (i) => (value) => onProgress((i + value) / ROUNDS);
+  let best = await attempt(images, setting(0), round(0));
+  if (best.size < budget) {
+    let [low, high] = [0, 1];
+    for (let i = 1; i < ROUNDS && best.size < budget * 0.95; i++) {
+      const middle = (low + high) / 2;
+      const next = await attempt(images, setting(middle), round(i));
+      if (next.size <= budget) [best, low] = [next, middle];
+      else high = middle;
+    }
   }
-  return changed ? doc.save({ useObjectStreams: false, updateFieldAppearances: false }) : bytes;
+  return save(best);
 }

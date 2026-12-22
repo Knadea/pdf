@@ -82,6 +82,16 @@ export function pick(qpdf, file, numbers, { flat, plain }) {
   return bytes;
 }
 
+/** A fájl jelszó és korlátozások nélkül. */
+export function decrypt(qpdf, file) {
+  qpdf.write('/locked.pdf', file.bytes);
+  qpdf.run(['--warning-exit-0', '--decrypt', '--remove-restrictions', ...(file.password ? [`--password=${file.password}`] : []), '/locked.pdf', '/open.pdf']);
+  const bytes = qpdf.read('/open.pdf');
+  qpdf.remove('/locked.pdf');
+  qpdf.remove('/open.pdf');
+  return bytes;
+}
+
 /** Egy réteg-PDF oldalainak ráhelyezése a megadott oldalakra. */
 export function overlay(qpdf, layer, numbers) {
   qpdf.write('/layer.pdf', layer);

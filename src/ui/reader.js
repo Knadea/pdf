@@ -1,6 +1,7 @@
 // Megtekintő: a megnyitott PDF egymás alatt görgethető lapokkal, olvasáshoz. A még nem mentett módosítások is látszanak.
 import { TextLayer } from 'pdfjs-dist';
 import { marksToSvg, viewMatrix, viewSize } from '../marks.js';
+import { kindOf, valueOf } from './forms.js';
 import { annotationsOf, linkTarget, pageSize, renderPage, textOf, viewportOf } from './sources.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -13,7 +14,7 @@ const MAX_PIXELS = 24e6;
 const plain = (text) => [...text].map((char) => (
   char.length === 1 ? char.normalize('NFD')[0].toLowerCase()[0] : char)).join('').replace(/\s/g, ' ');
 
-export function createReader({ pages, openLink }) {
+export function createReader({ pages, openLink, setField, typing, onForm }) {
   const box = $('#reader-scroll');
   const views = new Map(); // lapazonosító → {page, node, size, drawn, layer}
   let zoom = null; // null: a lap szélessége kitölti az ablakot
@@ -66,12 +67,88 @@ export function createReader({ pages, openLink }) {
     if (mine !== scale) { want(view); return; }
     if (view.drawn) view.layer?.cancel();
     Object.assign(view, { canvas, drawn: mine, divs: null });
+    if (view.node.contains(document.activeElement)) document.activeElement.blur(); // a beírt szöveg ne vesszen el
     view.node.replaceChildren(canvas);
     if (page.marks?.length) {
       view.node.insertAdjacentHTML('beforeend', `<svg viewBox="0 0 ${full.width} ${full.height}"><g transform="matrix(${
         viewMatrix(page.rotation, size).join(' ')})">${marksToSvg(page.marks)}</g></svg>`);
     }
-    await Promise.all([drawText(view, gone), drawLinks(view, gone)]);
+    await Promise.all([drawText(view, gone), drawLinks(view, gone), drawFields(view, gone)]);
+  }
+  /** Kitöltés után csak a lap képe cserélődik, a mezők és a fókusz megmaradnak. */
+  async function repaint(view) {
+    if (!view.drawn) return;
+    const { page, drawn } = view;
+    const canvas = await renderPage(page, page.rotation, () => view.canvas.width / viewSize(page.rotation, view.size).width);
+    if (view.page !== page || view.drawn !== drawn) return;
+    view.canvas.replaceWith(canvas);
+    view.canvas = canvas;
+    for (const input of view.node.querySelectorAll('.field')) {
+      if (input !== document.activeElement) showValue(input, page);
+      input.classList.remove('fresh');
+    }
+  }
+  function showValue(input, { form }) {
+    const value = valueOf(input.field, form);
+    if (typeof value === 'boolean') input.checked = value;
+    else if (input.multiple) for (const option of input.options) option.selected = [value].flat().includes(option.value);
+    else input.value = value;
+  }
+  /** Kitölthető mezők a lap képe fölött; a beírt szöveget a lap képe mutatja, gépelés közben a mező. */
+  async function drawFields(view, gone) {
+    const { page } = view;
+    if (page.marks?.length) return; // a jelölt lapon mentéskor a mezők a lapba égnek
+    const fields = (await annotationsOf(page)).filter(kindOf);
+    if (!fields.length || gone()) return;
+    const viewport = await viewportOf(page, page.rotation, 1);
+    if (gone()) return;
+    onForm();
+    for (const field of fields) {
+      const kind = kindOf(field);
+      const input = document.createElement(kind === 'area' ? 'textarea' : kind === 'choice' ? 'select' : 'input');
+      Object.assign(input, { field, className: `field ${kind}`, title: field.alternativeText || '' });
+      input.setAttribute('aria-label', field.alternativeText || field.fieldName || 'Mező');
+      place(input, field.rect, viewport);
+      const [x1, y1, x2, y2] = field.rect;
+      const [w, h] = [Math.abs(x2 - x1), Math.abs(y2 - y1)];
+      const turned = viewport.rotation % 180 ? w : h;
+      const given = field.defaultAppearanceData?.fontSize ?? 0;
+      const size = (kind !== 'area' || given <= 24) && given || (kind === 'area' ? 12 : Math.min(12, turned * 0.7));
+      input.style.fontSize = `${size * scale}px`;
+      if (kind === 'check' || kind === 'radio') input.type = 'checkbox';
+      else if (kind === 'choice') {
+        input.multiple = field.multiSelect;
+        if (!field.combo) input.size = Math.max(2, Math.floor(h / (size * 1.3)));
+        const options = field.options.map(({ displayValue, exportValue }) => new Option(displayValue, exportValue));
+        if (!field.multiSelect && !field.options.some(({ exportValue }) => exportValue === valueOf(field, page.form))) options.unshift(new Option('', ''));
+        input.append(...options);
+      } else {
+        if (kind === 'text') input.type = field.password ? 'password' : 'text';
+        if (field.maxLen) input.maxLength = field.maxLen;
+        input.spellcheck = false;
+        input.autocomplete = 'off';
+        if (field.textAlignment) input.style.textAlign = ['left', 'center', 'right'][field.textAlignment];
+      }
+      showValue(input, view.page);
+      input.oninput = () => { input.classList.add('fresh'); typing(); };
+      // Ha a gépelés végén ugyanaz maradt, nincs újrarajzolás sem.
+      input.onblur = () => { if (input.value === String(valueOf(field, view.page.form))) input.classList.remove('fresh'); };
+      input.onchange = () => {
+        const value = input.type === 'checkbox' ? input.checked : input.multiple ? [...input.selectedOptions].map((option) => option.value) : input.value;
+        if (kind === 'radio' && !value) { input.checked = true; return; } // a választógomb kattintásra nem törlődik
+        setField(view.page.file, field, value);
+      };
+      view.node.append(input);
+    }
+  }
+  /** Egy PDF-téglalap helye a lapon százalékban, így nagyításkor is a helyén marad. */
+  function place(node, rect, viewport) {
+    const [x1, y1] = viewport.convertToViewportPoint(rect[0], rect[1]);
+    const [x2, y2] = viewport.convertToViewportPoint(rect[2], rect[3]);
+    Object.assign(node.style, {
+      left: `${(Math.min(x1, x2) / viewport.width) * 100}%`, top: `${(Math.min(y1, y2) / viewport.height) * 100}%`,
+      width: `${(Math.abs(x2 - x1) / viewport.width) * 100}%`, height: `${(Math.abs(y2 - y1) / viewport.height) * 100}%`,
+    });
   }
   /** Láthatatlan szöveg a kép fölött: ettől jelölhető ki, másolható és kereshető. */
   async function drawText(view, gone) {
@@ -97,15 +174,10 @@ export function createReader({ pages, openLink }) {
     const viewport = await viewportOf(page, page.rotation, 1);
     if (gone()) return;
     for (const { rect, url, dest } of links) {
-      const [x1, y1] = viewport.convertToViewportPoint(rect[0], rect[1]);
-      const [x2, y2] = viewport.convertToViewportPoint(rect[2], rect[3]);
       const link = document.createElement('a');
       link.href = '#';
       link.title = url ?? 'Ugrás a dokumentumon belül';
-      Object.assign(link.style, {
-        left: `${(Math.min(x1, x2) / viewport.width) * 100}%`, top: `${(Math.min(y1, y2) / viewport.height) * 100}%`,
-        width: `${(Math.abs(x2 - x1) / viewport.width) * 100}%`, height: `${(Math.abs(y2 - y1) / viewport.height) * 100}%`,
-      });
+      place(link, rect, viewport);
       link.onclick = async (event) => {
         event.preventDefault();
         if (url) { openLink(url); return; }
@@ -139,9 +211,20 @@ export function createReader({ pages, openLink }) {
     if (at) box.scrollTop = at.node.offsetTop + share * at.node.offsetHeight - anchor;
     status();
   }
+  /** Csak a kitöltött mezők változtak-e: ilyenkor nem kell újraépíteni a nézetet. */
+  const onlyForm = (a, b) => a === b || Object.keys({ ...a, ...b }).every((key) => key === 'form' || a[key] === b[key]);
   async function show(target) {
-    const mine = ++run;
     const list = pages();
+    const now = [...views.values()];
+    if (target === undefined && now.length === list.length && now.every(({ page }, i) => onlyForm(page, list[i]))) {
+      now.forEach((view, i) => {
+        if (view.page === list[i]) return;
+        view.page = list[i];
+        repaint(view).catch((error) => console.warn('Nem rajzolható oldal', error));
+      });
+      return;
+    }
+    const mine = ++run;
     const sizes = await Promise.all(list.map(pageSize));
     if (mine !== run || !open) return;
     const old = new Map(views);

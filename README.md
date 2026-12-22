@@ -45,6 +45,7 @@ Az 1.0-t és az 1.1-et még kézzel kell lecserélni: töltsd le és telepítsd 
 ## Mit tud?
 
 - **Olvasás:** egy PDF megnyitásakor egyszerű megtekintő jelenik meg: görgetés, nagyítás, keresés (ékezetek nélkül is), szöveg másolása, nyomtatás. A **Szerkesztés** gombbal érhető el minden más eszköz.
+- **Űrlapkitöltés:** a kitölthető PDF-ek mezőibe a megtekintőben írhatsz, a négyzeteket kattintással pipálhatod ki. A kitöltött mezők később is átírhatók.
 - **Egyesítés:** húzz be több PDF-et vagy képet (JPG, PNG), a lapok egymás után jelennek meg.
 - **Átrendezés:** fogd meg a lapot, és húzd a helyére. Több kijelölt lap egyszerre is mozgatható.
 - **Törlés, forgatás, másolat, csere:** jelöld ki a lapokat, és válassz az alsó sávból.
@@ -52,7 +53,7 @@ Az 1.0-t és az 1.1-et még kézzel kell lecserélni: töltsd le és telepítsd 
 - **Írás a lapra:** új szöveg, választható betűtípussal, félkövéren, dőlten vagy aláhúzva; kiemelés, szabadkézi rajz vagy aláírás.
 - **Kitakarás:** a letakart rész a mentett fájlból végleg kikerül, nem lehet kimásolni. Az ilyen oldal képként kerül az új fájlba.
 - **Szétszedés:** minden oldal külön fájlba, adott oldalszámonként vagy megadott részekre.
-- **Tömörítés:** két fokozat, mentés után látszik az új fájlméret.
+- **Tömörítés:** két fokozat, vagy megadhatod, legfeljebb mekkora legyen a fájl (KB vagy MB). Mentés után látszik az új méret.
 - **Szövegfelismerés (OCR):** a beszkennelt oldalak szövege kereshető, másolható és átírható lesz, magyarul és angolul.
 - Jelszóval védett PDF-et is megnyit, ha tudod a jelszót. A mentett új fájl már nem lesz jelszavas.
 

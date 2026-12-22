@@ -5,6 +5,7 @@ import { FACES, faceFile } from '../fonts.js';
 import { embedded } from './glyphs.js';
 import { createEditor } from './editor.js';
 import { createReader } from './reader.js';
+import { fieldsOf, filled, withValue } from './forms.js';
 import { runJob } from './jobs.js';
 import { recognize } from './ocr.js';
 
@@ -38,7 +39,10 @@ function apply(next, nextSelected) {
   report();
   render();
 }
-const report = () => window.desktop.report({ dirty: pages.length > 0 && pages !== savedPages, empty: !pages.length });
+function report() {
+  $('#reader-save').hidden = pages === savedPages;
+  window.desktop.report({ dirty: pages.length > 0 && pages !== savedPages, empty: !pages.length });
+}
 function timeTravel(from, to) {
   if (!from.length) return;
   to.push(pages);
@@ -129,6 +133,7 @@ function render() {
   $('#home').hidden = any;
   $('#work').hidden = !any || reading;
   $('#reader').hidden = $('#reader-bar').hidden = !reading;
+  if (!any) $('#form-hint').hidden = true;
   document.title = any ? `${sources[pages[0].file].name} – PDF Asztal` : 'PDF Asztal';
   if (reading) reader.show();
   else reader.hide();
@@ -153,6 +158,10 @@ function render() {
     const turned = cell.page?.rotation !== page.rotation;
     const before = cell.page;
     const redrawn = before?.marks !== page.marks;
+    if (before && before.form !== page.form) {
+      cell.thumb = null; // a kitöltött mezők a lap képén is látszanak; ha most nem látszik, majd megjelenéskor készül el
+      if (visible.has(cell)) loadThumb(cell);
+    }
     cell.page = page;
     cell.querySelector('.label').textContent = i + 1;
     if (page.ocr) cell.querySelector('.label').insertAdjacentHTML('beforeend', '<span class="badge" title="A szöveg felismerve">szöveg</span>');
@@ -486,7 +495,11 @@ async function describe(page) {
 /** A teljes feldolgozás: összeállítás, szövegek, tömörítés, szétszedés. */
 async function produce(list, { compress, ranges }, signal, show) {
   const used = new Set(list.map((page) => page.file));
-  const files = sources.map((source, i) => (used.has(i) ? { blob: source.blob, password: source.password } : null));
+  const files = [];
+  for (const [i, source] of sources.entries()) {
+    const form = list.find((page) => page.file === i && page.form)?.form;
+    files.push(used.has(i) ? { blob: form ? await filled(i, form) : source.blob, password: source.password, filled: Boolean(form) } : null);
+  }
   const ready = [];
   for (const [i, page] of list.entries()) {
     signal.throwIfAborted();
@@ -542,12 +555,33 @@ async function guarded(task) {
   }
 }
 
+/** Az „Egyéni méret” választásnál megadott legnagyobb méret bájtban, vagy null, ha nem jó. */
+function readLimit(original) {
+  const value = Number($('#limit').value.trim().replace(',', '.')) * Number($('#limit-unit').value);
+  return value > 0 && value < original ? Math.floor(value) : null;
+}
+/** Csak a mostaninál kisebb méret választható; a többi lehetőségnél a mező nem zavar bele. */
+function previewLimit() {
+  const { original } = $('#save-dialog');
+  const custom = $('#save-dialog input[value=custom]').checked;
+  const bad = custom && readLimit(original) === null;
+  $('#limit-note').textContent = `${bad ? 'Ennél kisebbet adjon meg! ' : ''}Most ${formatSize(original)}.`;
+  $('#limit-note').classList.toggle('bad', bad);
+  $('#save-dialog button[value=ok]').disabled = bad;
+}
+
 async function save(title, list, { level = '', separate = false } = {}) {
   const dialog = $('#save-dialog');
   dialog.querySelector('h2').textContent = title;
   dialog.querySelector(`input[name=level][value="${level}"]`).checked = true;
+  dialog.original = [...new Set(list.map((page) => page.file))].reduce((sum, file) => sum + sources[file].blob.size, 0);
+  const [unit, digits] = dialog.original > 1.5 * 1048576 ? [1048576, 1] : [1024, 0];
+  $('#limit-unit').value = unit;
+  $('#limit').value = Math.min(10 * 1048576 / unit, dialog.original / 2 / unit).toFixed(digits).replace('.', ',');
+  previewLimit();
   if (!await ask(dialog)) return;
-  const compress = dialog.querySelector('input[name=level]:checked').value;
+  const chosen = dialog.querySelector('input[name=level]:checked').value;
+  const compress = chosen === 'custom' ? readLimit(dialog.original) : chosen;
 
   const token = await window.desktop.pickFile({ name: `${baseName(list)} - új.pdf`, source: sourcePath(list) });
   if (!token) return;
@@ -556,6 +590,10 @@ async function save(title, list, { level = '', separate = false } = {}) {
     // Kiemelt lapoknál külön rész készül, így nem marad benne az egész könyv tartalomjegyzéke.
     const options = { compress, ranges: separate ? [[1, list.length]] : undefined };
     const [bytes] = await withProgress((signal, show) => produce(list, options, signal, show));
+    if (chosen === 'custom' && bytes.length > compress) {
+      $('#limit-text').textContent = `A fájl legfeljebb ${formatSize(bytes.length)} méretűre csökkenthető úgy, hogy olvasható maradjon. Elmenti ezt?`;
+      if (!await ask($('#limit-dialog'))) return;
+    }
     const result = await window.desktop.write(token, bytes);
     if (!result.ok) { toast(writeError(result.code), { bad: true }); return; }
     if (list === snapshot) {
@@ -610,7 +648,17 @@ async function split() {
 }
 
 // ---------------------------------------------------------------- megtekintő
-const reader = createReader({ pages: () => pages, openLink: (url) => window.desktop.openLink(url) });
+const reader = createReader({
+  pages: () => pages,
+  openLink: (url) => window.desktop.openLink(url),
+  typing: () => window.desktop.report({ dirty: true, empty: false }), // a félbehagyott mező is mentetlen munka
+  onForm: () => { $('#form-hint').hidden = false; },
+  async setField(file, field, value) {
+    const onForm = new Set([...(await fieldsOf(file)).values()].map(({ page }) => page + 1));
+    const form = await withValue(file, pages.find((page) => page.file === file && page.form)?.form, field, value);
+    commit(pages.map((page) => (page.file === file && onForm.has(page.number) ? { ...page, form } : page)));
+  },
+});
 function read() {
   const id = visiblePage()?.id;
   reading = true;
@@ -713,6 +761,7 @@ $('#default-app').onclick = () => {
 $('#reader-open').onclick = () => window.desktop.openMore();
 $('#reader-edit').onclick = openTools;
 $('#reader-print').onclick = print;
+$('#reader-save').onclick = () => $('#save').click();
 $('#read').onclick = read;
 $('#add').onclick = addFiles;
 addTile.onclick = addFiles;
@@ -731,6 +780,8 @@ $('#zoom').oninput = () => {
   document.documentElement.style.setProperty('--cell', `${$('#zoom').value}px`);
   for (const cell of cells.values()) fitThumb(cell);
 };
+$('#save-dialog').addEventListener('input', previewLimit);
+$('#limit').onfocus = $('#limit-unit').onfocus = () => { $('#save-dialog input[value=custom]').checked = true; previewLimit(); };
 $('#split-dialog').addEventListener('input', previewSplit);
 $('#every').onfocus = () => { $('#split-dialog input[value=every]').checked = true; previewSplit(); };
 $('#ranges').onfocus = () => { $('#split-dialog input[value=ranges]').checked = true; previewSplit(); };
@@ -830,7 +881,12 @@ document.onkeydown = (event) => {
   const command = event.ctrlKey || event.metaKey;
   if (command && key === 'p' && pages.length) { event.preventDefault(); print(); return; }
   if (reading) {
-    if (command && key === 'o') { event.preventDefault(); window.desktop.openMore(); } else reader.key(event);
+    if (command && key === 'o') { event.preventDefault(); window.desktop.openMore(); }
+    else if (command && key === 's') {
+      event.preventDefault();
+      document.activeElement.blur(); // az éppen írt mező értéke is kerüljön bele
+      if (pages !== savedPages) $('#save').click();
+    } else reader.key(event);
     return;
   }
   if (command) {

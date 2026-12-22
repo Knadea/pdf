@@ -193,6 +193,24 @@ test('jelszavas fájl, kitöltött űrlap, elforgatott oldalak', async () => {
   assert.deepEqual((await readPages(file)).map((entry) => entry.rotate), [90, 90]);
   const saved = await PDFDocument.load(await readFile(file));
   assert.equal(saved.getForm().getTextField('nev').getText(), 'Kitoltve');
+
+  // Jelszavas fájl űrlapja is kitölthető; ha a lapra rajzolunk is, a mező a lapba ég.
+  await page.click('#read');
+  await page.locator('.field[aria-label=nev]').fill('Őszi Tűzoltó');
+  await page.locator('.field[aria-label=nev]').blur();
+  await page.waitForFunction(() => !document.querySelector('#reader-save').hidden);
+  const filled = await PDFDocument.load(await readFile(await saveAs('zart kitoltve.pdf', '#reader-save')));
+  assert.equal(filled.getForm().getTextField('nev').getText(), 'Őszi Tűzoltó');
+  await page.click('#reader-edit');
+  await cell(2).dblclick();
+  await page.click('[data-tool=pen]');
+  const box = await sheetBox();
+  await page.mouse.move(box.x + 30, box.y + 30);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 80, box.y + 60, { steps: 4 });
+  await page.mouse.up();
+  await page.click('#view-close');
+  assert.match(await texts(await saveAs('beegetve.pdf')), /Őszi Tűzoltó/);
 });
 
 test('fénykép hozzáadása, tömörítés és magyar szövegfelismerés', async () => {
@@ -224,6 +242,31 @@ test('fénykép hozzáadása, tömörítés és magyar szövegfelismerés', asyn
   console.log('méretek:', sizes);
   assert.ok(sizes[1] < sizes[0] * 0.4, `tömörítés: ${sizes}`);
   assert.equal((await readPages(small)).length, 2);
+
+  // Egyéni méret: csak kisebbre lehet, és tényleg belefér; ha nem lehetséges, megmondja a legkisebbet.
+  await page.click('#compress');
+  await page.fill('#limit', '99');
+  await page.selectOption('#limit-unit', 'MB');
+  assert.equal(await page.isDisabled('#save-dialog button[value=ok]'), true);
+  await page.fill('#limit', '700');
+  await page.selectOption('#limit-unit', 'KB');
+  await shot('14-egyeni-meret');
+  const fitted = path.join(dir, 'egyeni.pdf');
+  await answerDialogs(fitted);
+  await page.click('#save-dialog button[value=ok]');
+  await page.locator('#toast', { hasText: 'Elmentve' }).waitFor({ timeout: 90000 });
+  await page.locator('#toast button', { hasText: 'Rendben' }).click();
+  const { length } = await readFile(fitted);
+  console.log('egyéni méret:', length);
+  assert.ok(length <= 700 * 1024 && length > 400 * 1024, `méret: ${length}`);
+  await page.click('#compress');
+  await page.fill('#limit', '5');
+  await page.selectOption('#limit-unit', 'KB');
+  await page.click('#save-dialog button[value=ok]');
+  await page.locator('#limit-dialog[open]').waitFor({ timeout: 90000 });
+  assert.match(await page.textContent('#limit-text'), /legfeljebb \d+ KB méretűre/);
+  await page.click('#limit-dialog button[value=cancel]');
+  assert.equal((await readFile(fitted)).length, length);
 
   // A gépelt oldalhoz nem nyúl, a szkenneltre a képpel egy helyre kerül a szöveg.
   assert.match(await recognize(), /1 beszkennelt oldalon 1\d szót ismertem fel[\s\S]*1 oldalon eleve valódi szöveg/);
@@ -403,6 +446,7 @@ test('az átírt sor megtartja a fájl saját betűit, vegyes stílusát, és vi
   assert.equal(await sheetImage(), before);
 
   await line.click();
+  await page.locator('#writing').waitFor(); // a sor betűinek felismerése után nyílik meg
   await page.keyboard.press('End');
   for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('Backspace');
@@ -412,6 +456,7 @@ test('az átírt sor megtartja a fájl saját betűit, vegyes stílusát, és vi
   assert.equal(await sheetImage(), before);
 
   await line.click();
+  await page.locator('#writing').waitFor(); // a sor betűinek felismerése után nyílik meg
   await page.keyboard.press('End');
   await page.keyboard.type(' 00');
   await finishLine();
@@ -600,6 +645,78 @@ test('dupla kattintás és „Megnyitás ezzel”: az üres ablakba, utána új 
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((win) => win.getTitle().startsWith('Második')).close());
   for (let i = 0; i < 50 && await windowCount() > 1; i++) await new Promise((done) => { setTimeout(done, 100); });
   assert.equal(await windowCount(), 1);
+});
+
+test('űrlap kitöltése olvasás közben, a mezők a mentett fájlban is megmaradnak', async () => {
+  const doc = await PDFDocument.create();
+  const form = doc.getForm();
+  const [first, second] = [doc.addPage([595, 842]), doc.addPage([595, 842])];
+  const name = form.createTextField('nev');
+  for (const sheet of [first, second]) name.addToPage(sheet, { x: 120, y: 700, width: 250, height: 22 });
+  const notes = form.createTextField('megjegyzes');
+  notes.enableMultiline();
+  notes.addToPage(first, { x: 120, y: 560, width: 250, height: 100 });
+  const tax = form.createTextField('adoszam');
+  tax.setMaxLength(10);
+  tax.enableCombing();
+  tax.addToPage(first, { x: 120, y: 520, width: 250, height: 24 });
+  form.createCheckBox('elfogad').addToPage(first, { x: 120, y: 480, width: 18, height: 18 });
+  const radio = form.createRadioGroup('valasz');
+  radio.addOptionToPage('igen', first, { x: 120, y: 440, width: 18, height: 18 });
+  radio.addOptionToPage('nem', first, { x: 180, y: 440, width: 18, height: 18 });
+  const county = form.createDropdown('megye');
+  county.addOptions(['Pest', 'Vas', 'Zala']);
+  county.addToPage(first, { x: 120, y: 400, width: 150, height: 22 });
+  const source = path.join(dir, 'urlap.pdf');
+  await writeFile(source, await doc.save());
+
+  await choose('#open', [source]);
+  const field = (label) => page.locator('.leaf').first().locator(`.field[aria-label=${label}]`);
+  await field('nev').waitFor();
+  assert.equal(await page.isVisible('#form-hint'), true);
+  assert.equal(await page.isVisible('#reader-save'), false);
+  await field('nev').click();
+  await page.keyboard.type('Őry Tűzkő Ödön');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('első sor\nmásodik sor');
+  await page.keyboard.press('Tab'); // a kirajzolás közben sem vész el a fókusz
+  await page.keyboard.type('12345678901');
+  await field('elfogad').click();
+  await field('valasz').nth(0).click();
+  await field('valasz').nth(1).click();
+  await field('megye').selectOption('Vas');
+  await page.waitForFunction(() => !document.querySelector('.leaf .fresh'));
+  await shot('13-urlap');
+  assert.equal(await page.locator('.leaf').nth(1).locator('.field').inputValue(), 'Őry Tűzkő Ödön');
+  assert.equal(await field('valasz').nth(0).isChecked(), false);
+
+  const file = await saveAs('kitoltve.pdf', '#reader-save');
+  if (shots) await writeFile(path.join(shots, 'kitoltve.pdf'), await readFile(file));
+  assert.equal(await page.isVisible('#reader-save'), false);
+  assert.match((await fontsOf(file)).join(), /Arimo/); // az ő és ű más programban is látszik
+  const saved = (await PDFDocument.load(await readFile(file))).getForm();
+  assert.equal(saved.getTextField('nev').getText(), 'Őry Tűzkő Ödön');
+  assert.match(saved.getTextField('megjegyzes').getText(), /első sor[\r\n]+második sor/);
+  assert.equal(saved.getTextField('adoszam').getText(), '1234567890');
+  assert.equal(saved.getCheckBox('elfogad').isChecked(), true);
+  assert.equal(saved.getRadioGroup('valasz').getSelected(), 'nem');
+  assert.deepEqual(saved.getDropdown('megye').getSelected(), ['Vas']);
+
+  // Újra megnyitva ott vannak az értékek; a visszavonás a szerkesztőben az űrlapra is hat.
+  await page.reload();
+  await choose('#open', [file]);
+  await field('nev').waitFor();
+  assert.equal(await field('nev').inputValue(), 'Őry Tűzkő Ödön');
+  assert.equal(await field('valasz').nth(1).isChecked(), true);
+  await field('nev').fill('Másvalaki');
+  await field('elfogad').click();
+  await page.click('#reader-edit');
+  await page.click('#undo');
+  await page.click('#undo');
+  await page.click('#read');
+  await field('nev').waitFor();
+  assert.equal(await field('nev').inputValue(), 'Őry Tűzkő Ödön');
+  assert.equal(await field('elfogad').isChecked(), true);
 });
 
 test('licencek a programban', async () => {

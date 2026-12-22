@@ -177,7 +177,8 @@ body.selecting #toast { bottom: 106px; }
 #reader-page::-webkit-inner-spin-button { display: none; }
 #reader-count { white-space: nowrap; }
 #reader-zoom { min-width: 48px; text-align: center; }
-#reader { flex: 1; min-width: 0; position: relative; display: flex; }
+#reader { flex: 1; min-width: 0; min-height: 0; position: relative; display: flex; flex-direction: column; }
+#form-hint { margin: 0; padding: 8px 20px; background: #e3ecfa; color: #1f3f73; font-size: 15px; }
 #reader-scroll { flex: 1; overflow: auto; position: relative; padding: 16px 24px; background: #dedbd2; outline: none; }
 .leaf { position: relative; margin: 0 auto 16px; background: #fff; box-shadow: 0 1px 3px #0003, 0 4px 14px #0000001a; overflow: hidden; }
 .leaf > canvas, .leaf > svg { position: absolute; inset: 0; width: 100%; height: 100%; stroke: none; stroke-width: 0; pointer-events: none; }
@@ -217,3 +218,15 @@ body.selecting #toast { bottom: 106px; }
   #toolbar .tool { min-width: 0; padding: 7px 5px; font-size: 12.5px; }
   #toolbar .big { padding: 12px 14px; font-size: 16px; }
 }
+
+.leaf .field { position: absolute; z-index: 3; margin: 0; padding: 0 2px; border: 0; border-radius: 2px; min-width: 0; min-height: 0; background: #4a7bd82e; color: transparent; font-family: Lap-arimo, sans-serif; line-height: 1.2; appearance: none; resize: none; }
+.leaf .field:hover { background: #4a7bd84d; }
+.leaf .field.fresh:not(.check, .radio), .leaf .field:focus:not(.check, .radio) { background: #fff; color: #111; }
+.leaf .field:focus { outline: 2px solid #4a7bd8; outline-offset: 0; }
+.leaf .field option { color: #111; background: #fff; font-size: 15px; }
+.leaf .field.area { overflow: hidden; line-height: 1.35; }
+.leaf .field.area:focus { overflow: auto; }
+.leaf .field.check, .leaf .field.radio { cursor: pointer; }
+.leaf .field.radio { border-radius: 50%; }
+#limit { width: 84px; padding: 4px 8px; margin: 0 4px; }
+#limit-unit { font: inherit; padding: 4px 6px; border: 1px solid #aaa595; border-radius: 8px; background: #fff; color: inherit; }

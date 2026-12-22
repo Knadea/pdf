@@ -1,8 +1,10 @@
 // Háttérszál: egy feladat, utána a szálat leállítjuk, így a memória azonnal felszabadul.
-import { assemble, createQpdf, extract, overlay, pick, shrinkStructure } from './qpdf.js';
-import { compressImages } from './compress.js';
+import { assemble, createQpdf, decrypt, extract, overlay, pick, shrinkStructure } from './qpdf.js';
+import { compressImages, squeezeImages } from './compress.js';
 import { createPdfium, removeText } from './edit.js';
+import { drawFields } from './forms.js';
 import { imageToPdf } from './images.js';
+import { fontFile } from '../fonts.js';
 import { drawMarks, rasterDocument, withoutTrimBoxes } from './marks.js';
 
 const local = (path) => new URL(path, self.location.href).href;
@@ -40,40 +42,71 @@ async function prepare(qpdf, files, pages) {
   return { pages: result, clean: rasters.length > 0 };
 }
 
+/** compress: "medium", "small", vagy a legnagyobb megengedett méret bájtban. */
 async function build({ files, pages, compress, ranges, fonts }) {
   progress('Oldalak összeállítása…', 0);
   const qpdf = await createQpdf(() => local('qpdf.wasm'));
   const loaded = [];
   for (const [i, file] of files.entries()) {
-    if (file) loaded[i] = { password: file.password, bytes: new Uint8Array(await file.blob.arrayBuffer()) };
+    if (!file) continue;
+    loaded[i] = { password: file.password, bytes: new Uint8Array(await file.blob.arrayBuffer()) };
+    if (!file.filled) continue;
+    try {
+      const drawn = await drawFields(decrypt(qpdf, loaded[i]), async () => (await fetch(local(fontFile({ family: 'arimo' })))).arrayBuffer());
+      if (drawn) loaded[i] = { bytes: drawn };
+    } catch (error) {
+      console.warn('A mezők betűtípusa nem ágyazható be', error); // az értékek így is benne vannak
+    }
   }
   const prepared = await prepare(qpdf, loaded, pages);
   assemble(qpdf, loaded, prepared.pages, prepared.clean);
   loaded.length = 0;
 
-  if (compress) {
-    // Ha a képek tömörítése nem nyer, a veszteségmentes változat marad.
-    const plain = shrinkStructure(qpdf);
-    qpdf.write('/built.pdf', plain);
-    try {
-      const images = await compressImages(plain, compress, (value) => progress('Képek tömörítése…', value));
-      if (images !== plain) {
-        qpdf.write('/built.pdf', images);
-        const smaller = shrinkStructure(qpdf);
-        qpdf.write('/built.pdf', smaller.length < plain.length ? smaller : plain);
-      }
-    } catch (error) {
-      console.warn('A képek tömörítése kimaradt', error);
-      qpdf.write('/built.pdf', plain);
-    }
-  }
   const marked = prepared.pages.flatMap((page, i) => (page.marks?.length || page.covers.length || page.words?.length ? [i] : []));
-  if (marked.length) {
+  const numbers = marked.map((i) => i + 1);
+  let layer = null;
+  /** A jelölések ráhelyezése a /built.pdf-re; ezeket a tömörítés már nem érinti. */
+  const finish = async () => {
+    if (!marked.length) return;
     progress('Szövegek és jelölések hozzáadása…', 0);
-    const numbers = marked.map((i) => i + 1);
     const plain = await withoutTrimBoxes(qpdf.read('/built.pdf'), numbers);
     if (plain) qpdf.write('/built.pdf', plain);
-    overlay(qpdf, await drawMarks(marked.map((i) => prepared.pages[i]), local, fonts), numbers);
+    layer ??= await drawMarks(marked.map((i) => prepared.pages[i]), local, fonts);
+    overlay(qpdf, layer, numbers);
+  };
+  const size = () => qpdf.read('/built.pdf').length;
+
+  if (!compress) await finish();
+  else {
+    // Ha a képek tömörítése nem nyer, a veszteségmentes változat marad.
+    const plain = shrinkStructure(qpdf);
+    const limited = typeof compress === 'number';
+    qpdf.write('/built.pdf', plain);
+    if (limited) await finish();
+    const full = size();
+    if (!limited || full > compress) {
+      let smallest = plain;
+      try {
+        // A jelölések mérete és egy kis ráhagyás előre levonva; ha mégis túllépné, még egyszer, szigorúbban.
+        let room = limited ? compress * 0.99 - (full - plain.length) : 0;
+        for (let round = 0; round < 3; round++) {
+          const show = (value) => progress('Képek tömörítése…', value);
+          const images = limited ? await squeezeImages(plain, room, show) : await compressImages(plain, compress, show);
+          if (images !== plain) {
+            qpdf.write('/built.pdf', images);
+            const smaller = shrinkStructure(qpdf);
+            if (smaller.length < smallest.length) smallest = smaller;
+          }
+          const over = limited ? smallest.length + (full - plain.length) - compress : 0;
+          if (over <= 0 || room < 0) break;
+          room -= over * 1.1;
+        }
+      } catch (error) {
+        console.warn('A képek tömörítése kimaradt', error);
+      }
+      qpdf.write('/built.pdf', smallest);
+      await finish();
+    }
   }
   if (!ranges) return [qpdf.read('/built.pdf')];
   return ranges.map(([from, to], i) => {

@@ -72,8 +72,24 @@ function without(ops) {
   };
 }
 
+/** A kitöltött mezők átadása a pdf.js-nek; a régi állapot nem maradhat benne, mert visszavonni is lehet. */
+const stored = new WeakMap(); // dokumentum → a legutóbb átadott mezők
+export function syncForm(doc, form = {}) {
+  const storage = doc.annotationStorage;
+  for (const id of Object.keys(stored.get(doc) ?? {})) if (!form[id]) storage.remove(id);
+  stored.set(doc, form);
+  for (const [id, entry] of Object.entries(form)) storage.setValue(id, { ...entry });
+}
+const formIds = new WeakMap();
+let nextForm = 1;
+const formKey = (form) => {
+  if (!form) return '';
+  if (!formIds.has(form)) formIds.set(form, nextForm++);
+  return `u${formIds.get(form)}`;
+};
+
 /** A lap képe; az átírt sorok (`ops`) nélkül. */
-export async function renderPage({ file, number, marks = [] }, rotation, fit, ops = skipped(marks)) {
+export async function renderPage({ file, number, marks = [], form }, rotation, fit, ops = skipped(marks)) {
   const page = await sources[file].doc.getPage(number);
   const total = (page.rotate + rotation) % 360;
   const base = page.getViewport({ scale: 1, rotation: total });
@@ -81,7 +97,9 @@ export async function renderPage({ file, number, marks = [] }, rotation, fit, op
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(viewport.width));
   canvas.height = Math.max(1, Math.round(viewport.height));
-  await page.render({ canvas, viewport, background: '#fff', operationsFilter: without(ops) }).promise;
+  if (form) syncForm(sources[file].doc, form);
+  const annotationMode = form ? pdfjs.AnnotationMode.ENABLE_STORAGE : pdfjs.AnnotationMode.ENABLE;
+  await page.render({ canvas, viewport, background: '#fff', operationsFilter: without(ops), annotationMode }).promise;
   page.cleanup();
   return canvas;
 }
@@ -200,7 +218,7 @@ function pump() {
 /** Bélyegkép, egyszer kirajzolva; `wanted` jelzi, hogy még látszik-e, mire sorra kerül. */
 export function thumbnail(page, wanted) {
   const { thumbs } = sources[page.file];
-  const key = [page.number, ...skipped(page.marks ?? [])].join();
+  const key = [page.number, formKey(page.form), ...skipped(page.marks ?? [])].join();
   if (thumbs.has(key)) return Promise.resolve(thumbs.get(key));
   return new Promise((resolve) => {
     queue.push(async () => {

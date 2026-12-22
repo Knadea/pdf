@@ -64,6 +64,7 @@
     <button id="reader-fit" aria-label="Ablakhoz igazítás" title="Ablakhoz igazítás"><svg><use href="#i-fit"/></svg></button>
   </span>
   <span class="gap"></span>
+  <button id="reader-save" class="secondary big" hidden><svg><use href="#i-save"/></svg>Mentés</button>
   <button id="reader-edit" class="primary big"><svg><use href="#i-pen"/></svg>Szerkesztés</button>
 </header>
 
@@ -103,6 +104,7 @@
       <button id="reader-hit-next" aria-label="Következő találat"><svg><use href="#i-down"/></svg></button>
       <button id="reader-search-close" aria-label="Keresés bezárása"><svg><use href="#i-close"/></svg></button>
     </div>
+    <p id="form-hint" role="status" hidden>Kitölthető űrlap: kattintson a kékkel jelölt mezőkbe, a végén pedig a Mentés gombra.</p>
     <div id="reader-scroll" tabindex="-1"></div>
   </section>
 
@@ -139,8 +141,20 @@
       <label><input type="radio" name="level" value="" checked><span><b>Eredeti minőség</b>Nem változik semmi a képeken.</span></label>
       <label><input type="radio" name="level" value="medium"><span><b>Kisebb fájl</b>E-mailhez és képernyőre, jól olvasható marad.</span></label>
       <label><input type="radio" name="level" value="small"><span><b>Legkisebb fájl</b>A képek láthatóan romlanak.</span></label>
+      <label><input type="radio" name="level" value="custom"><span><b>Egyéni méret: legfeljebb
+        <input type="text" id="limit" inputmode="decimal" autocomplete="off" aria-label="Legnagyobb méret">
+        <select id="limit-unit" aria-label="Mértékegység"><option value="1024">KB</option><option value="1048576" selected>MB</option></select></b>
+        <span id="limit-note" role="status"></span></span></label>
     </fieldset>
     <menu><button value="cancel" class="secondary">Mégse</button><button value="ok" class="primary">Tovább a mentéshez</button></menu>
+  </form>
+</dialog>
+
+<dialog id="limit-dialog">
+  <form method="dialog">
+    <h2>Ilyen kicsire nem lehet</h2>
+    <p id="limit-text"></p>
+    <menu><button value="cancel" class="secondary">Mégse</button><button value="ok" class="primary">Mentés így</button></menu>
   </form>
 </dialog>
 
