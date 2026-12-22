@@ -250,6 +250,9 @@ test('szöveg, rajz, kiemelés a lapon, elforgatva is a helyén', async () => {
   await waitPages(2);
   await page.click('#edit');
   await page.locator('#view-sheet svg').waitFor();
+  // Az egész lap látsszon, hogy a lap bármely pontjára kattinthassunk.
+  while (await page.isEnabled('#view-out')) await page.click('#view-out');
+  await page.waitForFunction(() => document.querySelector('#view-sheet').offsetHeight < document.querySelector('#view-page').clientHeight);
   const at = async (x, y) => {
     const box = await page.locator('#view-sheet').boundingBox();
     return [box.x + box.width * x, box.y + box.height * y];
