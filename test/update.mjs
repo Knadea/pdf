@@ -33,7 +33,7 @@ const install = () => {
   else execFileSync(path.resolve('release', name), ['/S']);
 };
 const stop = async () => {
-  try { mac ? shell('pkill', '-f', exe) : shell('taskkill', '/F', '/IM', 'PDF Asztal.exe'); } catch { /* már nem fut */ }
+  try { mac ? shell('pkill', '-9', '-f', exe) : shell('taskkill', '/F', '/IM', 'PDF Asztal.exe'); } catch { /* már nem fut */ }
   await waitFor('leállás', () => !processes());
 };
 
@@ -80,8 +80,7 @@ digest = good;
 await broken.page.click('#update-search');
 await broken.page.locator('#update-now').waitFor({ timeout: 120000 });
 console.log('✔ kézi keresés');
-await broken.app.evaluate(({ app }) => app.exit(0)).catch(() => {}); // telepítés nélkül
-await stop();
+await stop(); // kilövés: rendes kilépéskor (app.exit is) már települne
 assert.ok(installed().startsWith(old));
 console.log('✔ hibás letöltést eldob');
 
