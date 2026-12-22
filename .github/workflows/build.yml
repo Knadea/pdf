@@ -35,9 +35,6 @@ jobs:
         run: |
           npx electron-builder --publish never -c.extraMetadata.version=9.9.9 -c.directories.output=release-next
           node test/update.mjs
-      - name: A már kiadott 1.2.0 megtalálja-e a legújabb kiadást
-        continue-on-error: true # a GitHub korlátozhatja a közös gépek lekérdezéseit
-        run: node test/live.mjs
       - name: Mac aláírás ellenőrzése
         if: runner.os == 'macOS'
         run: |
@@ -86,3 +83,18 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then echo "$tag már létezik"; exit 0; fi
           gh release create "$tag" files/PDF-Asztal-Windows.exe files/PDF-Asztal-Mac.dmg LICENSE LICENCEK.txt \
             --target "$GITHUB_SHA" --title "PDF Asztal ${tag#v}" --notes "Letöltés és telepítés: lásd a README-t."
+
+  # A kiadás után: a nyilvános 1.2.0 tényleg megtalálja és letölti-e.
+  live:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix: { os: [windows-latest, macos-15-intel] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: node test/live.mjs
