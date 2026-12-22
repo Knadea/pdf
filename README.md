@@ -42,7 +42,7 @@ Az 1.0-t és az 1.1-et még kézzel kell lecserélni: töltsd le és telepítsd 
 - **Szövegfelismerés (OCR):** a beszkennelt oldalak szövege kereshető, másolható és átírható lesz, magyarul és angolul.
 - Jelszóval védett PDF-et is megnyit, ha tudod a jelszót. A mentett új fájl már nem lesz jelszavas.
 
-Az átírás soronként működik: a szöveg nem tördelődik át a következő sorba, és a PDF eredeti betűtípusa helyett a hozzá leghasonlóbb beépítettet kapja.
+Az átírás soronként működik: a szöveg nem tördelődik át a következő sorba. Az átírt sor megtartja az eredeti betűtípusát, méretét és színét. Ha a lapon a szöveg csak kép, vagy egy új betű hiányzik a PDF betűtípusából, a hozzá leghasonlóbb beépítettet kapja. Az eredeti aláhúzás a helyén marad, nem mozdul el az átírt szöveggel.
 
 Digitálisan aláírt PDF szerkesztése után az aláírás érvényét veszti, ezért az eredetit mindig őrizd meg.
 
