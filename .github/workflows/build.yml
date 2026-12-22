@@ -60,12 +60,16 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 24, cache: npm }
       - run: npm ci
+      - run: npm run build # a teszt mintafájljaihoz innen kellenek a betűtípusok; a kipróbált program a kész telepítőből jön
       - uses: actions/download-artifact@v8
         with: { name: PDF-Asztal-Mac, path: files }
       - run: |
           hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" files/PDF-Asztal-Mac.dmg
           cp -R "$RUNNER_TEMP/dmg/PDF Asztal.app" "$RUNNER_TEMP/"
-          PDF_ASZTAL_EXE="$RUNNER_TEMP/PDF Asztal.app/Contents/MacOS/PDF Asztal" npm run test:app
+          # Háromszor egymás után, hogy az időzítésen múló hibák is kiderüljenek
+          for i in 1 2 3; do
+            PDF_ASZTAL_EXE="$RUNNER_TEMP/PDF Asztal.app/Contents/MacOS/PDF Asztal" npm run test:app
+          done
 
   # A main ágon minden új verziószám (package.json) új letölthető kiadás lesz.
   release:
