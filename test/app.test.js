@@ -281,6 +281,7 @@ test('fénykép hozzáadása, tömörítés és magyar szövegfelismerés', asyn
   // Átírás a felismert lapon, majd a mentett fájlt újra megnyitva még egyszer.
   const rewrite = async (n, text) => {
     await cell(1).dblclick();
+    await settled(); // menet közben a lap még arrébb kerülhet
     await page.locator('[data-line]').nth(n).click();
     await page.locator('#writing').fill(text);
     if (shots) await shot(`7-szkennelt-${n}`);
