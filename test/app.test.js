@@ -407,14 +407,17 @@ test('meglévő szöveg átírása, betűtípus, félkövér, dőlt, aláhúzott
   assert.match(await texts(await saveAs('vissza.pdf')), /Regi osszeg: 1000 Ft/);
 });
 
+/** Kis képernyőn a lap görgethető, és Macen az End billentyű is görget: a teteje legyen látható. */
+const toTop = async () => { await settled(); await page.locator('#view-page').evaluate((node) => { node.scrollTop = 0; }); };
 /** A lap üres részére kattint: az írás befejeződik. */
 async function finishLine() {
+  await toTop();
   const box = await sheetBox();
   await page.mouse.click(box.x + box.width * 0.95, box.y + 20);
   await page.locator('#writing').waitFor({ state: 'detached' });
   await settled(); // a lap a régi sor nélkül újrarajzolódik
 }
-const sheetImage = async () => { await settled(); return (await page.locator('#view-sheet').screenshot()).toString('base64'); };
+const sheetImage = async () => { await toTop(); return (await page.locator('#view-sheet').screenshot()).toString('base64'); };
 
 test('az átírt sor megtartja a fájl saját betűit, vegyes stílusát, és visszaállítható', async () => {
   const doc = await PDFDocument.create();
