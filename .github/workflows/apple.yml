@@ -1,6 +1,7 @@
 # A nyilvános, legújabb kiadás próbája Apple-processzoros Macen, kiadás után kézzel indítva. Külön fut a Telepítőktől,
 # mert ezekre a gépekre gyakran nincs szabad kapacitás, és a GitHub ilyenkor 15 perc után törli a feladatot.
-# Nincs időzítve, és a futás hiba esetén is zöld, hogy ne menjen róla levél: az eredményt az „apple” feladatnál kell megnézni.
+# Nincs időzítve, hogy ne küldjön ismétlődő leveleket. Ha egy lépés hibázik, a futás zöld marad (az eredmény az „apple” feladatnál látszik),
+# de ha géphiány miatt törlődik, akkor piros, és levél megy róla: ezért csak indokolt esetben érdemes elindítani.
 name: Kiegészítő próba Apple-processzoron
 on:
   workflow_dispatch:
