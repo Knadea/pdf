@@ -44,8 +44,11 @@ jobs:
           plutil -extract LSMinimumSystemVersion raw "release/mac-universal/PDF Asztal.app/Contents/Info.plist"
       - run: ls -l release
         shell: bash
+      # Csak a kiadó feladatnak kell átadni; egy nap után törlődik, hogy ne teljen be az Actions-tárhely.
       - uses: actions/upload-artifact@v7
+        if: github.ref == 'refs/heads/main'
         with:
+          retention-days: 1
           name: PDF-Asztal-${{ matrix.name }}
           path: release/PDF-Asztal-*.*[eg]
           if-no-files-found: error
